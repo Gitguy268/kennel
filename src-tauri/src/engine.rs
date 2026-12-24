@@ -2,7 +2,9 @@
 //! own build once; on Linux it uses the one that belongs to the system.
 
 use crate::Res;
-use crate::download::{fetch, quiet};
+#[cfg(not(target_os = "linux"))]
+use crate::download::fetch;
+use crate::download::quiet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -106,7 +108,8 @@ pub fn ensure(data: &Path, cancel: &AtomicBool, progress: impl FnMut(Option<u64>
     }
     #[cfg(target_os = "linux")]
     {
-        let _ = (cancel, progress, fetch);
+        let _ = cancel;
+        drop(progress);
         Err(format!("Kennel needs QEMU. {}", install_hint()))
     }
     #[cfg(not(target_os = "linux"))]

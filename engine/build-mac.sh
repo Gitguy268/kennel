@@ -11,7 +11,7 @@ mkdir -p "$work/get" "$work/src" && cd "$work"
 # fetch <sha256> <url> <folder in the archive>
 fetch() {
   local file=get/${1:0:12}-$(basename "$2")
-  [ -f "$file" ] || curl -fL --retry 3 -sS -o "$file" "$2"
+  [ -f "$file" ] || curl -fL --retry 6 --retry-all-errors --retry-delay 15 -sS -o "$file" "$2" || { echo "No download: $2" >&2; exit 1; }
   echo "$1  $file" | shasum -a 256 -c - > /dev/null || { rm -f "$file"; echo "Wrong checksum: $2" >&2; exit 1; }
   [ -d "src/$3" ] || tar xf "$file" -C src
 }

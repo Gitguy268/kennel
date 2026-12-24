@@ -2,7 +2,7 @@
 # Builds the Windows engine: QEMU for 64-bit Intel and AMD computers.
 #   Run it in an MSYS2 UCRT64 shell. It needs these packages, each with mingw-w64-ucrt-x86_64- in
 #   front: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject
-#   libepoxy SDL2; and also: bison flex diffutils patch make
+#   libepoxy SDL2 dtc; and also: bison flex diffutils patch make
 #   engine/build-windows.sh [work folder]    ->  <work folder>/kennel-engine-windows-x64.tar.gz
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,7 +19,7 @@ cd $QEMU
 [ -f build/build.ninja ] || ./configure --target-list=x86_64-softmmu --without-default-features \
   --enable-whpx --enable-tcg --enable-system --enable-tools --enable-sdl --enable-opengl --enable-virglrenderer --enable-slirp \
   --enable-pixman --enable-png --enable-dsound --enable-zstd --enable-vdi --enable-vhdx --enable-vmdk --enable-vpc \
-  --enable-fdt=internal --disable-docs --disable-werror --with-pkgversion=Kennel > ../configure.log 2>&1 || { tail -60 ../configure.log; exit 1; }
+  --enable-fdt=system --disable-docs --disable-werror --with-pkgversion=Kennel > ../configure.log 2>&1 || { tail -60 ../configure.log; exit 1; }
 grep -E "WHPX|virglrenderer|OpenGL|SDL support|slirp|dsound" ../configure.log || true
 ninja -C build qemu-system-x86_64.exe qemu-img.exe > ../qemu.log 2>&1 || { grep -A15 -m3 "FAILED\|error:" ../qemu.log; exit 1; }
 

@@ -51,7 +51,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: bison flex diffutils patch make
-          pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2
+          pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2 dtc
       - run: bash engine/build-windows.sh "$PWD/work"
       - uses: actions/upload-artifact@v7
         with:

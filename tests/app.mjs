@@ -17,7 +17,8 @@ const [program, arch = ''] = process.argv.slice(2)
 const temp = realpathSync(mkdtempSync(join(tmpdir(), 'kennel-app-')))
 const slow = !!(arch || process.env.SLOW)
 const home = join(temp, 'home')
-mkdirSync(home)
+// Windows only accepts folders that exist.
+for (const f of ['Roaming', 'Local']) mkdirSync(join(home, 'AppData', f), { recursive: true })
 
 // The machine reports here once someone is logged in and the network works.
 let heard = 0
@@ -153,7 +154,7 @@ async function run(part) {
   const script = join(temp, `script-${part}.js`)
   writeFileSync(script, `(${inside})(${[part, arch, port, join(temp, 'Machines'), slow].map((v) => JSON.stringify(v)).join(', ')})`)
   // Its own home folder, so the test never touches real machines.
-  const env = { ...process.env, KENNEL_E2E_SCRIPT: script, KENNEL_E2E_OUT: out, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home, APPDATA: join(home, 'Roaming'), LOCALAPPDATA: join(home, 'Local') }
+  const env = { ...process.env, KENNEL_E2E_SCRIPT: script, KENNEL_E2E_OUT: out, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData/Roaming'), LOCALAPPDATA: join(home, 'AppData/Local') }
   for (const k of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) delete env[k]
   const child = spawn(program, [], { env, stdio: ['ignore', 'inherit', 'inherit'] })
   const code = await new Promise((r) => {

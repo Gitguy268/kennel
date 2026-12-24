@@ -21,7 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-15, name: Mac, bundles: 'app,dmg' }
+          # Creating the account in a macOS machine needs the SDK of macOS 27. The app still runs on 15.
+          - { os: xcode-27, name: Mac, bundles: 'app,dmg' }
           - { os: windows-2022, name: Windows, bundles: nsis }
           - { os: ubuntu-24.04, name: Linux, bundles: 'deb,appimage' }
     runs-on: ${{ matrix.os }}
@@ -53,7 +54,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: Interface tests in WebKit
-        if: matrix.os == 'macos-15'
+        if: runner.os == 'macOS'
         run: npx playwright install webkit && npm run test:ui
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
