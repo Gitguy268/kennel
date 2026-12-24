@@ -58,5 +58,5 @@ done)
 [ -z "$missing" ] || { echo "$missing"; exit 1; }
 cd "$out"
 for test in --version "-accel help" "-display help"; do
-  PATH=/c/Windows/System32:/c/Windows timeout 60 ./qemu-system-x86_64.exe $test < /dev/null || { echo "qemu-system-x86_64 $test ended with $?"; exit 1; }
+  timeout 60 env PATH=/c/Windows/System32:/c/Windows ./qemu-system-x86_64.exe $test < /dev/null || { echo "qemu-system-x86_64 $test ended with $?"; exit 1; }
 done
