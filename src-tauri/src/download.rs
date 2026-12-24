@@ -66,6 +66,13 @@ fn part(target: &Path) -> PathBuf {
     target.with_file_name(name)
 }
 
+/// How large a file on a server is, if the server says.
+pub fn size(url: &str) -> Option<u64> {
+    let out = quiet("curl").args(["--disable", "--silent", "--head", "--fail", "--location", "--proto-redir", "=https", "--max-time", "20", "--", url]).output().ok()?;
+    let head = String::from_utf8_lossy(&out.stdout).to_lowercase();
+    head.lines().filter_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok()).next_back()
+}
+
 /// Files that are being downloaded now. Two machines can want the same disc.
 static BUSY: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 

@@ -1,7 +1,7 @@
 //! The machines: one folder each, with `machine.json` and the disk. Whether one runs is never
 //! written down; its control socket tells.
 
-use crate::download::{CANCELLED, fetch, quiet};
+use crate::download::{CANCELLED, fetch, quiet, size};
 use crate::engine::{self, Engine};
 use crate::qemu::{self, ARCH, HOST, Host};
 use crate::{Res, catalogue, disc, mac_guest, qmp, windows};
@@ -310,7 +310,7 @@ impl Kennel {
                 if !crate::is_windows_disc(url) {
                     return Err("This is not a download link from Microsoft.".into());
                 }
-                todo.size = 6 * GB;
+                todo.size = size(url).unwrap_or(8 * GB);
                 need = 24 * GB;
             } else {
                 let (system, image) = catalogue::find(&self.data, &w.system, url)?;

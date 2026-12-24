@@ -2,7 +2,7 @@
 //! exists on a Mac; see helper/main.swift.
 
 use crate::Res;
-use crate::download::{CANCELLED, fetch, quiet};
+use crate::download::{CANCELLED, fetch, quiet, size};
 use crate::machine::Machine;
 use crate::qmp;
 use serde_json::Value;
@@ -28,7 +28,8 @@ pub fn prepare(m: &mut Machine, folder: &Path, downloads: &Path, save: impl Fn(&
         let name = url.rsplit('/').next().filter(|n| n.ends_with(".ipsw")).ok_or("Apple gave no download link.")?;
         let target = downloads.join(name);
         let label = format!("Downloading macOS {} from Apple", found["version"].as_str().unwrap_or_default());
-        fetch(url, None, &target, cancel, |done| step(&label, done.unwrap_or(0), 26_000_000_000))?;
+        let total = size(url).unwrap_or(26_000_000_000);
+        fetch(url, None, &target, cancel, |done| step(&label, done.unwrap_or(0), total))?;
         m.disc = Some(target);
         save(m)?;
     }

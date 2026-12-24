@@ -67,6 +67,8 @@ jobs:
         run: |
           npm run tauri -- build --debug --no-bundle --features e2e
           if [ "$RUNNER_OS" = Linux ]; then
+            # A machine needs more room than a runner has free. These parts of the runner are not used.
+            sudo rm -rf /usr/local/lib/android /usr/share/dotnet
             # Runners have KVM, but only for the group kvm.
             sudo chmod 666 /dev/kvm
             run="xvfb-run -a"
