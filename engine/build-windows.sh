@@ -21,7 +21,9 @@ cd $QEMU
   --enable-pixman --enable-png --enable-dsound --enable-zstd --enable-vdi --enable-vhdx --enable-vmdk --enable-vpc \
   --enable-fdt=system --disable-docs --disable-werror --with-pkgversion=Kennel > ../configure.log 2>&1 || { tail -60 ../configure.log; exit 1; }
 grep -E "WHPX|virglrenderer|OpenGL|SDL support|slirp|dsound" ../configure.log || true
+date +"Building since %T"
 ninja -C build qemu-system-x86_64.exe qemu-img.exe > ../qemu.log 2>&1 || { grep -A15 -m3 "FAILED\|error:" ../qemu.log; exit 1; }
+date +"Built at %T"
 
 rm -rf "$out" && mkdir -p "$out/share" "$out/licences"
 cp build/qemu-system-x86_64.exe build/qemu-img.exe "$out/"
@@ -46,7 +48,15 @@ for p in $(awk 'NR>1{print $1}' "$out/licences/MSYS2-packages.txt"); do
   name=${p#mingw-w64-ucrt-x86_64-}
   [ -d "/ucrt64/share/licenses/$name" ] && cp -r "/ucrt64/share/licenses/$name" "$out/licences/" || echo "$name: no licence folder in the package"
 done
-# It has to work without MSYS2 around it.
-(cd "$out" && PATH=/c/Windows/System32 ./qemu-system-x86_64.exe --version && PATH=/c/Windows/System32 ./qemu-system-x86_64.exe -accel help -display help)
-cd "$work" && tar czf kennel-engine-windows-x64.tar.gz kennel-engine
-ls -lh kennel-engine-windows-x64.tar.gz
+(cd "$work" && tar czf kennel-engine-windows-x64.tar.gz kennel-engine && ls -lh kennel-engine-windows-x64.tar.gz)
+
+# It has to work without MSYS2 around it. Windows waits for a click when a library is missing, so look for those first.
+missing=$(cd "$out" && for f in *.exe *.dll; do objdump -p "$f" | awk -v f="$f" '/DLL Name:/{print $3, f}'; done | sort -u | while read -r lib by; do
+  case "${lib,,}" in api-ms-*|ext-ms-*) continue;; esac
+  [ -f "$lib" ] || [ -n "$(find /c/Windows/System32 -maxdepth 1 -iname "$lib" -print -quit)" ] || echo "$by needs $lib"
+done)
+[ -z "$missing" ] || { echo "$missing"; exit 1; }
+cd "$out"
+for test in --version "-accel help" "-display help"; do
+  PATH=/c/Windows/System32:/c/Windows timeout 60 ./qemu-system-x86_64.exe $test < /dev/null || { echo "qemu-system-x86_64 $test ended with $?"; exit 1; }
+done

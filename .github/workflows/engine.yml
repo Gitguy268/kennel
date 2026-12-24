@@ -54,6 +54,7 @@ jobs:
           pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2 dtc
       - run: bash engine/build-windows.sh "$PWD/work"
       - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: engine-windows
           path: work/kennel-engine-windows-x64.tar.gz
