@@ -9,7 +9,7 @@ virtio-gpu-pci,ramfb=on: shows the boot framebuffer until the guest has a driver
  #include "hw/virtio/virtio.h"
  #include "hw/virtio/virtio-bus.h"
  #include "hw/virtio/virtio-gpu-pci.h"
-@@ -23,8 +24,64 @@
+@@ -23,8 +24,68 @@
  
  static const Property virtio_gpu_pci_base_properties[] = {
      DEFINE_VIRTIO_GPU_PCI_PROPERTIES(VirtIOPCIProxy),
@@ -36,6 +36,10 @@ virtio-gpu-pci,ramfb=on: shows the boot framebuffer until the guest has a driver
 +
 +    if (g->enable) {
 +        return g->hw_ops->gfx_update(g);
++    }
++    /* A reset of the GPU, by the firmware when it is done, clears the screen. */
++    if (surface_is_placeholder(qemu_console_surface(g->scanout[0].con))) {
++        ramfb_restore(vgpu->ramfb);
 +    }
 +    ramfb_display_update(g->scanout[0].con, vgpu->ramfb);
 +    return true;
@@ -74,7 +78,7 @@ virtio-gpu-pci,ramfb=on: shows the boot framebuffer until the guest has a driver
  static void virtio_gpu_pci_base_realize(VirtIOPCIProxy *vpci_dev, Error **errp)
  {
      VirtIOGPUPCIBase *vgpu = VIRTIO_GPU_PCI_BASE(vpci_dev);
-@@ -55,6 +112,14 @@
+@@ -55,6 +116,14 @@
          object_property_set_link(OBJECT(g->scanout[i].con), "device",
                                   OBJECT(vpci_dev), &error_abort);
      }
@@ -100,3 +104,28 @@ virtio-gpu-pci,ramfb=on: shows the boot framebuffer until the guest has a driver
  };
  
  /* to share between PCI and VGA */
+--- a/hw/display/ramfb.c
++++ b/hw/display/ramfb.c
+@@ -105,6 +105,12 @@
+     s->ds = surface;
+ }
+ 
++/* Shows the framebuffer again after something else used the console. */
++void ramfb_restore(RAMFBState *s)
++{
++    ramfb_fw_cfg_write(s, 0, 0);
++}
++
+ void ramfb_display_update(QemuConsole *con, RAMFBState *s)
+ {
+     if (!s->width || !s->height) {
+--- a/include/hw/display/ramfb.h
++++ b/include/hw/display/ramfb.h
+@@ -5,6 +5,7 @@
+ 
+ /* ramfb.c */
+ typedef struct RAMFBState RAMFBState;
++void ramfb_restore(RAMFBState *s);
+ void ramfb_display_update(QemuConsole *con, RAMFBState *s);
+ RAMFBState *ramfb_setup(bool romfile, Error **errp);
+ 
