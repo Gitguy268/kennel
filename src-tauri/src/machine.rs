@@ -6,7 +6,7 @@ use crate::engine::{self, Engine};
 use crate::qemu::{self, ARCH, HOST, Host};
 use crate::{Res, catalogue, disc, mac_guest, qmp, windows};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
@@ -490,7 +490,7 @@ impl Kennel {
             };
             run(tool, &AtomicBool::new(false))?;
         }
-        // Windows asks for a key press before it starts from its disc, and only the first time.
+        // Windows asks for a key press before it starts from its disc. That is only wanted the first time.
         let empty = fs::metadata(folder.join("disk.qcow2")).is_ok_and(|d| d.len() < 50 << 20);
         let share = engine.share();
         let paths = qemu::Paths { folder: &folder, socket: &socket, share: share.as_deref() };
@@ -522,8 +522,17 @@ impl Kennel {
         if m.family == Family::Windows && empty && m.disc.is_some() {
             let socket = socket.clone();
             std::thread::spawn(move || {
-                for _ in 0..12 {
-                    std::thread::sleep(Duration::from_millis(900));
+                // It reads the whole start of the disc once it goes. A key press after that would land in the setup.
+                let begun = |s: &Value| {
+                    let drives = s.as_array().into_iter().flatten();
+                    drives.filter(|d| d["device"] == "disc").any(|d| d["stats"]["rd_bytes"].as_u64() > Some(30 << 20))
+                };
+                for _ in 0..240 {
+                    std::thread::sleep(Duration::from_millis(500));
+                    match qmp::ask(&socket, "query-blockstats", json!({})) {
+                        Ok(s) if !begun(&s) => {}
+                        _ => break,
+                    }
                     let _ = qmp::ask(&socket, "send-key", json!({ "keys": [{ "type": "qcode", "data": "ret" }] }));
                 }
             });

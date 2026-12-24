@@ -54,7 +54,8 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
         Host::Windows => "whpx",
         Host::Linux => "kvm",
     };
-    add("-accel", accel.into());
+    // Windows waits several times longer for its drives with the interrupt controller of macOS.
+    add("-accel", if windows && accel == "hvf" { "hvf,kernel-irqchip=off".into() } else { accel.into() });
     add("-cpu", match (fast, host) {
         (true, Host::Windows) => "max".into(),
         (true, _) => "host".into(),
@@ -167,6 +168,7 @@ mod tests {
     fn every_host_uses_its_own_acceleration() {
         let x64 = |m: &mut Machine| m.arch = "x64".into();
         assert!(line(|_| {}, Host::Mac, "arm64").contains("-machine virt -accel hvf -cpu host"));
+        assert!(line(|m| m.family = Family::Windows, Host::Mac, "arm64").contains("-accel hvf,kernel-irqchip=off"));
         assert!(line(x64, Host::Windows, "x64").contains("-accel whpx"));
         assert!(line(x64, Host::Linux, "x64").contains("-accel kvm -cpu host"));
         assert!(line(x64, Host::Mac, "arm64").contains("-accel tcg"));
