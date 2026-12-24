@@ -201,9 +201,10 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
-            let kennel = Arc::new(Kennel::new(app.path().app_local_data_dir()?, &app.path().home_dir()?));
+            let mut kennel = Kennel::new(app.path().app_local_data_dir()?, &app.path().home_dir()?);
+            kennel.sharp = cfg!(target_os = "macos") && app.primary_monitor()?.is_some_and(|m| m.scale_factor() > 1.5);
             let data = kennel.data.clone();
-            app.manage(kennel);
+            app.manage(Arc::new(kennel));
             std::thread::spawn(move || catalogue::refresh(&data));
             Ok(())
         })

@@ -1,0 +1,102 @@
+virtio-gpu-pci,ramfb=on: shows the boot framebuffer until the guest has a driver, for Windows on Arm.
+--- a/hw/display/virtio-gpu-pci.c
++++ b/hw/display/virtio-gpu-pci.c
+@@ -16,6 +16,7 @@
+ #include "qemu/module.h"
+ #include "hw/pci/pci.h"
+ #include "hw/core/qdev-properties.h"
++#include "hw/display/ramfb.h"
+ #include "hw/virtio/virtio.h"
+ #include "hw/virtio/virtio-bus.h"
+ #include "hw/virtio/virtio-gpu-pci.h"
+@@ -23,8 +24,64 @@
+ 
+ static const Property virtio_gpu_pci_base_properties[] = {
+     DEFINE_VIRTIO_GPU_PCI_PROPERTIES(VirtIOPCIProxy),
++    DEFINE_PROP_BOOL("ramfb", VirtIOGPUPCIBase, use_ramfb, false),
+ };
+ 
++/*
++ * With ramfb=on the first screen shows the boot framebuffer until a driver
++ * in the guest sets up the GPU, as virtio-vga does with its VGA half.
++ */
++static void virtio_gpu_ramfb_invalidate(void *opaque)
++{
++    VirtIOGPUBase *g = VIRTIO_GPU_PCI_BASE(opaque)->vgpu;
++
++    if (g->enable) {
++        g->hw_ops->invalidate(g);
++    }
++}
++
++static bool virtio_gpu_ramfb_update(void *opaque)
++{
++    VirtIOGPUPCIBase *vgpu = VIRTIO_GPU_PCI_BASE(opaque);
++    VirtIOGPUBase *g = vgpu->vgpu;
++
++    if (g->enable) {
++        return g->hw_ops->gfx_update(g);
++    }
++    ramfb_display_update(g->scanout[0].con, vgpu->ramfb);
++    return true;
++}
++
++static void virtio_gpu_ramfb_ui_info(void *opaque, uint32_t idx,
++                                     QemuUIInfo *info)
++{
++    VirtIOGPUBase *g = VIRTIO_GPU_PCI_BASE(opaque)->vgpu;
++
++    g->hw_ops->ui_info(g, idx, info);
++}
++
++static void virtio_gpu_ramfb_gl_block(void *opaque, bool block)
++{
++    VirtIOGPUBase *g = VIRTIO_GPU_PCI_BASE(opaque)->vgpu;
++
++    g->hw_ops->gl_block(g, block);
++}
++
++static int virtio_gpu_ramfb_get_flags(void *opaque)
++{
++    VirtIOGPUBase *g = VIRTIO_GPU_PCI_BASE(opaque)->vgpu;
++
++    return g->hw_ops->get_flags(g);
++}
++
++static const GraphicHwOps virtio_gpu_ramfb_ops = {
++    .get_flags = virtio_gpu_ramfb_get_flags,
++    .invalidate = virtio_gpu_ramfb_invalidate,
++    .gfx_update = virtio_gpu_ramfb_update,
++    .ui_info = virtio_gpu_ramfb_ui_info,
++    .gl_block = virtio_gpu_ramfb_gl_block,
++};
++
+ static void virtio_gpu_pci_base_realize(VirtIOPCIProxy *vpci_dev, Error **errp)
+ {
+     VirtIOGPUPCIBase *vgpu = VIRTIO_GPU_PCI_BASE(vpci_dev);
+@@ -55,6 +112,14 @@
+         object_property_set_link(OBJECT(g->scanout[i].con), "device",
+                                  OBJECT(vpci_dev), &error_abort);
+     }
++
++    if (vgpu->use_ramfb) {
++        vgpu->ramfb = ramfb_setup(false, errp);
++        if (vgpu->ramfb) {
++            qemu_graphic_console_set_hwops(g->scanout[0].con,
++                                           &virtio_gpu_ramfb_ops, vgpu);
++        }
++    }
+ }
+ 
+ static void virtio_gpu_pci_base_class_init(ObjectClass *klass, const void *data)
+--- a/include/hw/virtio/virtio-gpu-pci.h
++++ b/include/hw/virtio/virtio-gpu-pci.h
+@@ -28,6 +28,8 @@
+ struct VirtIOGPUPCIBase {
+     VirtIOPCIProxy parent_obj;
+     VirtIOGPUBase *vgpu;
++    bool use_ramfb;
++    struct RAMFBState *ramfb;
+ };
+ 
+ /* to share between PCI and VGA */

@@ -27,7 +27,7 @@ pub fn answers(arch: &str, language: &str, user: &str) -> String {
 }
 
 /// Runs once, at the first desktop. The driver disc can have any letter.
-fn setup(arch: &str) -> String {
+fn setup(arch: &str, sharp: bool) -> String {
     let arch = if arch == "arm64" { "ARM64" } else { "amd64" };
     let mut lines = vec!["@echo off".to_string()];
     for letter in 'D'..='J' {
@@ -38,10 +38,16 @@ fn setup(arch: &str) -> String {
     lines.push("powercfg /hibernate off".into());
     lines.push("powercfg /change standby-timeout-ac 0".into());
     lines.push("powercfg /change monitor-timeout-ac 0".into());
+    if sharp {
+        // The driver does not tell Windows how large the screen is, so text would be half its size.
+        lines.push(r#"reg add "HKCU\Control Panel\Desktop" /v LogPixels /t REG_DWORD /d 192 /f"#.into());
+        lines.push(r#"reg add "HKCU\Control Panel\Desktop" /v Win8DpiScaling /t REG_DWORD /d 1 /f"#.into());
+    }
+    lines.push("shutdown /r /t 5".into());
     lines.join("\r\n") + "\r\n"
 }
 
-pub fn write_disk(path: &Path, arch: &str, language: &str, user: &str) -> Res<()> {
+pub fn write_disk(path: &Path, arch: &str, language: &str, user: &str, sharp: bool) -> Res<()> {
     let text = |e: std::io::Error| format!("The answers for Windows could not be written: {e}");
     let temp = path.with_extension("new");
     {
@@ -51,7 +57,7 @@ pub fn write_disk(path: &Path, arch: &str, language: &str, user: &str) -> Res<()
         let disk = fatfs::FileSystem::new(&file, fatfs::FsOptions::new()).map_err(text)?;
         let root = disk.root_dir();
         root.create_file("autounattend.xml").and_then(|mut f| f.write_all(answers(arch, language, user).as_bytes())).map_err(text)?;
-        root.create_file("kennel.cmd").and_then(|mut f| f.write_all(setup(arch).as_bytes())).map_err(text)?;
+        root.create_file("kennel.cmd").and_then(|mut f| f.write_all(setup(arch, sharp).as_bytes())).map_err(text)?;
     }
     std::fs::rename(&temp, path).map_err(text)
 }
@@ -65,12 +71,12 @@ mod tests {
     fn the_disk_holds_the_answers() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("answers.img");
-        write_disk(&path, "arm64", "nl-NL", "Lucas <b>").unwrap();
+        write_disk(&path, "arm64", "nl-NL", "Ada <b>", true).unwrap();
         let disk = fatfs::FileSystem::new(File::options().read(true).write(true).open(&path).unwrap(), fatfs::FsOptions::new()).unwrap();
         let mut text = String::new();
         disk.root_dir().open_file("autounattend.xml").unwrap().read_to_string(&mut text).unwrap();
         assert!(text.contains("processorArchitecture=\"arm64\"") && !text.contains("amd64") && !text.contains('{'));
-        assert!(text.contains("<UILanguage>nl-NL</UILanguage>") && text.contains("<Name>Lucas b</Name>"));
+        assert!(text.contains("<UILanguage>nl-NL</UILanguage>") && text.contains("<Name>Ada b</Name>"));
         assert!(disk.root_dir().open_file("kennel.cmd").is_ok());
     }
 

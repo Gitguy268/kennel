@@ -1,0 +1,85 @@
+Cocoa: a window with zoom-to-fit starts at a normal size and keeps the size that the user gives it.
+--- a/ui/cocoa.m
++++ b/ui/cocoa.m
+@@ -202,7 +202,12 @@
+     int mouseX;
+     int mouseY;
+     bool mouseOn;
++    /* The size for a resizable window; the guest's picture fits inside it. */
++    NSSize wantedSize;
++    bool fitting;
+ }
++- (void) startFitting;
++- (void) noteUserSize;
+ - (void) switchSurface:(pixman_image_t *)image;
+ - (void) grabMouse;
+ - (void) ungrabMouse;
+@@ -881,7 +886,39 @@
+         [[self window] setContentSize:[self fixAspectRatio:[self screenSafeAreaSize]]];
+         [[self window] center];
+     } else {
+-        [[self window] setContentSize:[self fixAspectRatio:[self frame].size]];
++        /*
++         * Fit in the wanted size and not in the current one: that would make
++         * the window smaller each time the guest changes its aspect ratio.
++         */
++        fitting = true;
++        [[self window] setContentSize:[self fixAspectRatio:wantedSize]];
++        fitting = false;
++    }
++}
++
++- (void) startFitting
++{
++    NSSize room = [[[self window] screen] visibleFrame].size;
++
++    wantedSize = NSMakeSize(1280, 800);
++    if (room.width > 0 && room.height > 0) {
++        wantedSize.width = MIN(wantedSize.width, floor(room.width * 0.9));
++        wantedSize.height = MIN(wantedSize.height, floor(room.height * 0.9));
++    }
++    [self window].styleMask |= NSWindowStyleMaskResizable;
++    [self resizeWindow];
++    [[self window] center];
++}
++
++- (void) noteUserSize
++{
++    NSWindowStyleMask mask = [[self window] styleMask];
++    NSSize size = [self frame].size;
++
++    if (!fitting && (mask & NSWindowStyleMaskResizable) &&
++        !(mask & NSWindowStyleMaskFullScreen) &&
++        size.width < [[[self window] screen] frame].size.width) {
++        wantedSize = size;
+     }
+ }
+ 
+@@ -911,7 +948,9 @@
+         bool isFullscreen = ([[self window] styleMask] & NSWindowStyleMaskFullScreen) != 0;
+         CVDisplayLinkRef displayLink;
+ 
+-        frameSize = isFullscreen ? [self screenSafeAreaSize] : [self frame].size;
++        frameSize = isFullscreen ? [self screenSafeAreaSize] :
++            ([[self window] styleMask] & NSWindowStyleMaskResizable) ? wantedSize :
++            [self frame].size;
+ 
+         if (!CVDisplayLinkCreateWithCGDisplay(display, &displayLink)) {
+             CVTime period = CVDisplayLinkGetNominalOutputVideoRefreshPeriod(displayLink);
+@@ -1636,6 +1675,7 @@
+ - (void)windowDidResize:(NSNotification *)notification
+ {
+     [cocoaView updateBounds];
++    [cocoaView noteUserSize];
+     [cocoaView updateUIInfo];
+ }
+ 
+@@ -2373,7 +2413,7 @@
+     }
+ 
+     if (opts->u.cocoa.has_zoom_to_fit && opts->u.cocoa.zoom_to_fit) {
+-        [cocoaView window].styleMask |= NSWindowStyleMaskResizable;
++        [cocoaView startFitting];
+     }
+ 
+     if (opts->u.cocoa.has_zoom_interpolation && opts->u.cocoa.zoom_interpolation) {

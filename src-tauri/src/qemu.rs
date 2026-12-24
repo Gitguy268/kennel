@@ -127,7 +127,7 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
     let mut card = match (arm, m.legacy, gl) {
         (_, true, _) => "VGA,vgamem_mb=64",
         // Windows on Arm starts on a plain picture; the driver takes over from there.
-        (true, _, _) if windows => "ramfb",
+        (true, _, _) if windows => "virtio-gpu-pci,ramfb=on",
         (true, _, true) => "virtio-gpu-gl-pci",
         (true, _, false) => "virtio-gpu-pci",
         (false, _, true) => "virtio-vga-gl",

@@ -55,7 +55,7 @@ build $EPOXY -Degl=yes -Dglx=no -Dx11=false -Dtests=false "-Dc_args=-I$work/deps
 build $VIRGL -Dplatforms=egl -Dtests=false "-Dc_args=-I$work/deps/include"
 
 cd "src/$QEMU"
-[ -f .patched ] || { patch -sp1 < "$here/patches/cocoa-opengl.patch" && patch -sp1 < "$here/patches/screenshot.patch" && touch .patched; }
+[ -f .patched ] || { for p in cocoa-opengl cocoa-frames screenshot ramfb cocoa-window; do patch -sp1 < "$here/patches/$p.patch"; done; touch .patched; }
 if [ ! -f build/build.ninja ]; then
   ./configure --target-list=aarch64-softmmu,x86_64-softmmu --without-default-features \
     --enable-hvf --enable-tcg --enable-system --enable-tools --enable-cocoa --enable-opengl --enable-virglrenderer --enable-slirp \

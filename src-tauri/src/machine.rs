@@ -97,6 +97,8 @@ pub struct Kennel {
     jobs: Mutex<HashMap<String, Job>>,
     /// Machines that are starting or being changed right now.
     busy: Mutex<Vec<String>>,
+    /// The screen of this Mac has two pixels where another has one.
+    pub sharp: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -214,7 +216,7 @@ impl Kennel {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&run, fs::Permissions::from_mode(0o700));
         }
-        Kennel { data, run, jobs: Mutex::default(), busy: Mutex::default() }
+        Kennel { data, run, jobs: Mutex::default(), busy: Mutex::default(), sharp: false }
     }
 
     pub fn settings(&self) -> Settings {
@@ -433,7 +435,7 @@ impl Kennel {
             download("Downloading drivers for Windows", url, Some(hash), 877373440, &target)?;
             m.drivers = Some(target);
             let language = m.disc.as_deref().and_then(|d| disc::inspect(d).ok()).and_then(|d| d.language).unwrap_or_default();
-            windows::write_disk(&folder.join("answers.img"), &m.arch, &language, &m.user)?;
+            windows::write_disk(&folder.join("answers.img"), &m.arch, &language, &m.user, self.sharp)?;
         }
         let disk = folder.join("disk.qcow2");
         if !disk.exists() {
