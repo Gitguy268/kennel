@@ -47,7 +47,8 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
     add("-name", m.name.replace(',', ",,"));
     add("-uuid", format!("{}-0000-4000-8000-{:012}", m.id, 0));
     // A start-up file or default devices of the system must not change the machine.
-    add("-machine", if arm { "virt".into() } else { "q35,vmport=off".to_string() });
+    // Installers would talk to the serial port that the table (SPCR) of an Arm machine names, and the window stays black.
+    add("-machine", if windows && arm { "virt" } else if arm { "virt,spcr=off" } else { "q35,vmport=off" }.into());
     let accel = match host {
         _ if !fast => "tcg,thread=multi,tb-size=512",
         Host::Mac => "hvf",
@@ -139,8 +140,10 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
     }
     add("-device", card);
     add("-display", match (host, gl) {
-        (Host::Mac, true) => "cocoa,gl=es,zoom-to-fit=on".into(),
-        (Host::Mac, false) => "cocoa,zoom-to-fit=on".into(),
+        // Most Linux systems would draw everything at half its size with the pixels of a Retina screen. Windows
+        // is told the scale in windows.rs.
+        // shortcut: Linux is not as sharp as it can be there, add a switch when someone asks for it.
+        (Host::Mac, _) => format!("cocoa,zoom-to-fit=on,zoom-interpolation=on{}{}", if gl { ",gl=es" } else { "" }, if windows { ",retina=on" } else { "" }),
         (Host::Windows, true) => "sdl,gl=on".into(),
         (Host::Windows, false) => "sdl".into(),
         (Host::Linux, true) => "gtk,gl=on,zoom-to-fit=on".into(),
@@ -167,7 +170,7 @@ mod tests {
     #[test]
     fn every_host_uses_its_own_acceleration() {
         let x64 = |m: &mut Machine| m.arch = "x64".into();
-        assert!(line(|_| {}, Host::Mac, "arm64").contains("-machine virt -accel hvf -cpu host"));
+        assert!(line(|_| {}, Host::Mac, "arm64").contains("-machine virt,spcr=off -accel hvf -cpu host"));
         assert!(line(|m| m.family = Family::Windows, Host::Mac, "arm64").contains("-accel hvf,kernel-irqchip=off"));
         assert!(line(x64, Host::Windows, "x64").contains("-accel whpx"));
         assert!(line(x64, Host::Linux, "x64").contains("-accel kvm -cpu host"));
@@ -176,7 +179,7 @@ mod tests {
 
     #[test]
     fn the_gpu_is_on_unless_it_cannot_be() {
-        assert!(line(|_| {}, Host::Mac, "arm64").contains("virtio-gpu-gl-pci -display cocoa,gl=es"));
+        assert!(line(|_| {}, Host::Mac, "arm64").contains("virtio-gpu-gl-pci -display cocoa,zoom-to-fit=on,zoom-interpolation=on,gl=es"));
         assert!(!line(|m| m.gpu = false, Host::Mac, "arm64").contains("gl"));
         assert!(!line(|m| m.family = Family::Windows, Host::Mac, "arm64").contains("gl=es"));
         let vulkan = |m: &mut Machine| (m.vulkan, m.arch) = (true, "x64".into());
