@@ -12,8 +12,9 @@ mkdir -p "$work" && cd "$work"
 QEMU=qemu-11.2.0
 [ -f $QEMU.tar.xz ] || curl -fL --retry 3 -sS -O https://download.qemu.org/$QEMU.tar.xz
 echo "baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5  $QEMU.tar.xz" | sha256sum -c -
-# Some links in the source point at files that come later in the archive, which Windows can't make at once.
-[ -d $QEMU ] || tar xf $QEMU.tar.xz 2> /dev/null || tar xf $QEMU.tar.xz
+# Links to files that come later in the archive can't be made on Windows, so a second run adds those.
+# The firmware sources in roms are not needed: QEMU comes with the finished firmware.
+[ -d $QEMU ] || tar xf $QEMU.tar.xz --exclude=$QEMU/roms 2> /dev/null || tar xf $QEMU.tar.xz --exclude=$QEMU/roms --skip-old-files || true
 cd $QEMU
 [ -f build/build.ninja ] || ./configure --target-list=x86_64-softmmu --without-default-features \
   --enable-whpx --enable-tcg --enable-system --enable-tools --enable-sdl --enable-opengl --enable-virglrenderer --enable-slirp \

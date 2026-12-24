@@ -22,7 +22,7 @@ jobs:
         with:
           persist-credentials: false
       - run: brew install -q glib pixman libpng zstd pkgconf ninja
-      - run: engine/build-mac.sh "$PWD/work"
+      - run: bash engine/build-mac.sh "$PWD/work"
       - run: work/kennel-engine/bin/qemu-system-aarch64 --version && otool -l work/kennel-engine/bin/qemu-system-aarch64 | grep -A2 minos
       - name: Collect the source code
         run: |
@@ -52,7 +52,7 @@ jobs:
           update: true
           install: bison flex diffutils patch make
           pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2
-      - run: engine/build-windows.sh "$PWD/work"
+      - run: bash engine/build-windows.sh "$PWD/work"
       - uses: actions/upload-artifact@v7
         with:
           name: engine-windows
