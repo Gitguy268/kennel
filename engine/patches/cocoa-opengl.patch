@@ -1,0 +1,600 @@
+From e9c0824d080e719b1f44ae13057b154ffed3ddd5 Mon Sep 17 00:00:00 2001
+From: Miles Buckton <miles.buckton@gmail.com>
+Date: Thu, 17 Dec 2026 15:19:16 +0200
+Subject: [PATCH] ui/cocoa, virtio-gpu, coreaudio: Apple Silicon GL, blobs,
+ Neptune and audio input
+
+Source: https://gitlab.com/milesbuckton/qemu/-/commit/e9c0824d080e719b1f44ae13057b154ffed3ddd5
+Copyright (c) 2026 Miles Buckton, GPL-2.0-or-later like the QEMU files it changes.
+Kennel keeps only the OpenGL window, the EGL set-up and the HVF fix of that commit. The audio,
+Vulkan and Neptune parts are left out.
+---
+diff --git a/accel/hvf/hvf-all.c b/accel/hvf/hvf-all.c
+index f233d86c06..70ec6e3e32 100644
+--- a/accel/hvf/hvf-all.c
++++ b/accel/hvf/hvf-all.c
+@@ -114,8 +114,16 @@ static void hvf_set_phys_mem(MemoryRegionSection *section, bool add)
+ 
+     if (!QEMU_IS_ALIGNED(size, page_size) ||
+         !QEMU_IS_ALIGNED(gpa, page_size)) {
+-        /* Not page aligned, so we can not map as RAM */
+-        add = false;
++        /*
++         * Not host-page aligned, so we can not map it.  The section was
++         * never mapped via hv_vm_map() (only aligned sections ever get
++         * mapped), so do NOT fall through to hv_vm_unmap(): hv_vm_unmap()
++         * of a never-mapped range fails with HV_BAD_ARGUMENT and the
++         * assert would abort the whole VM.  Accesses keep trapping.
++         */
++        warn_report_once("hvf: skipping unaligned memory section gpa 0x%"
++                         PRIx64 " size 0x%" PRIx64, gpa, size);
++        return;
+     }
+ 
+     if (!add) {
+diff --git a/include/ui/egl-helpers.h b/include/ui/egl-helpers.h
+index 533d9afc37..284a752f09 100644
+--- a/include/ui/egl-helpers.h
++++ b/include/ui/egl-helpers.h
+@@ -76,6 +76,9 @@ int qemu_egl_init_dpy_mesa(EGLNativeDisplayType dpy, DisplayGLMode mode);
+ #ifdef WIN32
+ int qemu_egl_init_dpy_win32(EGLNativeDisplayType dpy, DisplayGLMode mode);
+ #endif
++#ifdef CONFIG_COCOA
++int qemu_egl_init_dpy_cocoa(EGLNativeDisplayType dpy, DisplayGLMode mode);
++#endif
+ 
+ EGLContext qemu_egl_init_ctx(void);
+ bool qemu_egl_has_dmabuf(void);
+diff --git a/ui/cocoa.m b/ui/cocoa.m
+index 4587547c98..8fd23ad9c4 100644
+--- a/ui/cocoa.m
++++ b/ui/cocoa.m
+@@ -33,8 +33,15 @@
+ #include "standard-headers/linux/input-event-codes.h"
+ #include "ui/clipboard.h"
+ #include "ui/console.h"
++#include "ui/surface.h"
+ #include "ui/input.h"
+ #include "ui/kbd-state.h"
++#ifdef CONFIG_OPENGL
++#include "ui/egl-helpers.h"
++#include "ui/egl-context.h"
++#include "epoxy/gl.h"
++#include "epoxy/egl.h"
++#endif
+ #include "system/system.h"
+ #include "system/runstate.h"
+ #include "system/runstate-action.h"
+@@ -59,7 +66,7 @@
+ //#define DEBUG
+ 
+ #ifdef DEBUG
+-#define COCOA_DEBUG(...)  { (void) fprintf (stdout, __VA_ARGS__); }
++#define COCOA_DEBUG(...)  { (void) fprintf (stdout, __VA_ARGS__); fflush(stdout); }
+ #else
+ #define COCOA_DEBUG(...)  ((void) 0)
+ #endif
+@@ -211,6 +218,334 @@ - (void) raiseAllKeys;
+ 
+ QemuCocoaView *cocoaView;
+ 
++/*
++ * Serializes the view's reads of the displayed pixman image (Cocoa thread)
++ * against GL readbacks into it (QEMU main-loop thread).
++ */
++static pthread_mutex_t cocoa_draw_lock = PTHREAD_MUTEX_INITIALIZER;
++
++/* ------------------------------------------------------------------ */
++/* GL scanout state                                                    */
++/* ------------------------------------------------------------------ */
++#ifdef CONFIG_OPENGL
++static bool cocoa_gl_enabled;
++static DisplayGLCtx cocoa_gl_ctx;
++static EGLSurface cocoa_gl_surface = EGL_NO_SURFACE;
++static egl_fb cocoa_guest_fb;
++static egl_fb cocoa_blit_fb;
++static bool cocoa_y_0_top;
++static uint32_t cocoa_scanout_x, cocoa_scanout_y;
++/* Surface the GL scanout is read back into; sized to the scanout. */
++static DisplaySurface *cocoa_gl_ds;
++static QemuConsole *cocoa_gl_con;
++
++/*
++ * All EGL use happens on the thread that initialized it: the QEMU
++ * main-loop thread.  cocoa_display_init() runs on the Cocoa thread, so it
++ * schedules cocoa_gl_init_bh() on the main loop, which initializes EGL
++ * before any virtio-gpu command is processed; virgl_renderer_init(), its
++ * GL context requests and the display listener callbacks all run on that
++ * thread too.  ANGLE requires EGL to be used from a single thread.
++ */
++static pthread_t egl_init_thread;
++static bool egl_thread_set;
++static bool egl_init_failed;
++static DisplayGLMode pending_gl_mode;
++
++static bool cocoa_gl_ready(void)
++{
++    return egl_thread_set && pthread_equal(pthread_self(), egl_init_thread);
++}
++
++static bool cocoa_gl_make_current_rn(void)
++{
++    if (!cocoa_gl_ready()) {
++        return false;
++    }
++    return eglMakeCurrent(qemu_egl_display, cocoa_gl_surface,
++                          cocoa_gl_surface, qemu_egl_rn_ctx);
++}
++
++static void cocoa_gl_show_console_surface(DisplayChangeListener *dcl)
++{
++    DisplaySurface *ds = qemu_console_surface(dcl->con);
++
++    if (ds) {
++        cocoa_switch(dcl, ds);
++    }
++}
++
++static void cocoa_gl_switch(DisplayChangeListener *dcl,
++                            DisplaySurface *surface)
++{
++    /*
++     * While the console has a GL scanout, keep displaying its readback
++     * surface; another console (e.g. ramfb) shows its own surface.
++     */
++    if (cocoa_gl_ds && dcl->con == cocoa_gl_con) {
++        cocoa_switch(dcl, cocoa_gl_ds);
++        return;
++    }
++    cocoa_switch(dcl, surface);
++}
++
++static void cocoa_gl_scanout_disable(DisplayChangeListener *dcl)
++{
++    COCOA_DEBUG("qemu_cocoa: cocoa_gl_scanout_disable\n");
++    if (cocoa_gl_make_current_rn()) {
++        egl_fb_destroy(&cocoa_guest_fb);
++        egl_fb_destroy(&cocoa_blit_fb);
++    }
++    g_clear_pointer(&cocoa_gl_ds, qemu_free_displaysurface);
++    cocoa_gl_con = NULL;
++    cocoa_gl_show_console_surface(dcl);
++}
++
++static void cocoa_gl_scanout_texture(DisplayChangeListener *dcl,
++                                     uint32_t backing_id,
++                                     bool backing_y_0_top,
++                                     uint32_t backing_width,
++                                     uint32_t backing_height,
++                                     uint32_t x, uint32_t y,
++                                     uint32_t w, uint32_t h,
++                                     void *d3d_tex2d)
++{
++    COCOA_DEBUG("qemu_cocoa: cocoa_gl_scanout_texture %ux%u+%u+%u of %ux%u\n",
++                w, h, x, y, backing_width, backing_height);
++
++    if (!cocoa_gl_make_current_rn()) {
++        return;
++    }
++
++    cocoa_gl_con = dcl->con;
++    cocoa_y_0_top = backing_y_0_top;
++    cocoa_scanout_x = x;
++    cocoa_scanout_y = y;
++
++    egl_fb_setup_for_tex(&cocoa_guest_fb,
++                         backing_width, backing_height, backing_id, false);
++
++    if (cocoa_blit_fb.width != w || cocoa_blit_fb.height != h) {
++        egl_fb_destroy(&cocoa_blit_fb);
++        egl_fb_setup_new_tex(&cocoa_blit_fb, w, h);
++    }
++
++    if (!cocoa_gl_ds ||
++        surface_width(cocoa_gl_ds) != w ||
++        surface_height(cocoa_gl_ds) != h) {
++        g_clear_pointer(&cocoa_gl_ds, qemu_free_displaysurface);
++        cocoa_gl_ds = qemu_create_displaysurface(w, h);
++        /* The view takes its own reference to the pixman image. */
++        cocoa_switch(dcl, cocoa_gl_ds);
++    }
++}
++
++static void cocoa_gl_flush(DisplayChangeListener *dcl,
++                           uint32_t x, uint32_t y,
++                           uint32_t w, uint32_t h)
++{
++    GLint sx0, sy0, sx1, sy1;
++
++    COCOA_DEBUG("qemu_cocoa: cocoa_gl_flush\n");
++
++    if (!cocoa_guest_fb.texture || !cocoa_gl_ds || !cocoaView ||
++        !cocoa_gl_make_current_rn()) {
++        return;
++    }
++
++    /* Blit the scanout sub-rectangle, flipping like egl_fb_blit(). */
++    sx0 = cocoa_scanout_x;
++    sx1 = cocoa_scanout_x + cocoa_blit_fb.width;
++    sy0 = cocoa_scanout_y;
++    sy1 = cocoa_scanout_y + cocoa_blit_fb.height;
++    glBindFramebuffer(GL_READ_FRAMEBUFFER, cocoa_guest_fb.framebuffer);
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, cocoa_blit_fb.framebuffer);
++    glViewport(0, 0, cocoa_blit_fb.width, cocoa_blit_fb.height);
++    glBlitFramebuffer(sx0, cocoa_y_0_top ? sy1 : sy0,
++                      sx1, cocoa_y_0_top ? sy0 : sy1,
++                      0, 0, cocoa_blit_fb.width, cocoa_blit_fb.height,
++                      GL_COLOR_BUFFER_BIT, GL_NEAREST);
++
++    /*
++     * Read the whole frame back into the GL surface, whose pixman image
++     * the view draws from.  This is a synchronous full-frame readback on
++     * every flush, ignoring the dirty rectangle: simple, but the main
++     * performance cost of this path.  The lock keeps drawRect from
++     * presenting a half-written frame.
++     */
++    pthread_mutex_lock(&cocoa_draw_lock);
++    egl_fb_read(cocoa_gl_ds, &cocoa_blit_fb);
++    pthread_mutex_unlock(&cocoa_draw_lock);
++
++    dispatch_async(dispatch_get_main_queue(), ^{
++        [cocoaView setNeedsDisplay:YES];
++    });
++}
++
++static const DisplayChangeListenerOps dcl_gl_ops = {
++    .dpy_name                = "cocoa-gl",
++    .dpy_gfx_update          = cocoa_update,
++    .dpy_gfx_switch          = cocoa_gl_switch,
++    .dpy_refresh             = cocoa_refresh,
++    .dpy_mouse_set           = cocoa_mouse_set,
++    .dpy_cursor_define       = cocoa_cursor_define,
++    .dpy_gl_scanout_disable  = cocoa_gl_scanout_disable,
++    .dpy_gl_scanout_texture  = cocoa_gl_scanout_texture,
++    .dpy_gl_update           = cocoa_gl_flush,
++};
++
++static bool
++cocoa_gl_is_compatible_dcl(DisplayGLCtx *dgc,
++                            DisplayChangeListener *dcl)
++{
++    return dcl->ops == &dcl_gl_ops;
++}
++
++/*
++ * Undo a partial EGL initialization so that nothing (e.g. virgl's
++ * get_egl_display) picks up a half-initialized display.  Failure is
++ * sticky.
++ */
++static void cocoa_gl_init_failed(void)
++{
++    if (qemu_egl_display != EGL_NO_DISPLAY) {
++        eglMakeCurrent(qemu_egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
++                       EGL_NO_CONTEXT);
++        if (cocoa_gl_surface != EGL_NO_SURFACE) {
++            eglDestroySurface(qemu_egl_display, cocoa_gl_surface);
++            cocoa_gl_surface = EGL_NO_SURFACE;
++        }
++        if (qemu_egl_rn_ctx != EGL_NO_CONTEXT) {
++            eglDestroyContext(qemu_egl_display, qemu_egl_rn_ctx);
++            qemu_egl_rn_ctx = EGL_NO_CONTEXT;
++        }
++        eglTerminate(qemu_egl_display);
++        qemu_egl_display = EGL_NO_DISPLAY;
++    }
++    egl_init_failed = true;
++}
++
++/*
++ * Initialize EGL on the calling thread, which becomes the only thread
++ * allowed to use it.  Normally called from cocoa_gl_init_bh(); the GL
++ * context callbacks call it too in case a context is requested first.
++ */
++static bool cocoa_gl_lazy_init(void)
++{
++    Error *err = NULL;
++    const EGLint pb_attrs[] = {
++        EGL_WIDTH, 1,
++        EGL_HEIGHT, 1,
++        EGL_NONE,
++    };
++
++    if (egl_thread_set) {
++        return true;
++    }
++    if (egl_init_failed) {
++        return false;
++    }
++
++    if (!egl_init(NULL, pending_gl_mode, &err)) {
++        error_report_err(err);
++        cocoa_gl_init_failed();
++        return false;
++    }
++
++    cocoa_gl_surface = eglCreatePbufferSurface(qemu_egl_display,
++                                               qemu_egl_config, pb_attrs);
++    if (cocoa_gl_surface == EGL_NO_SURFACE) {
++        error_report("cocoa: eglCreatePbufferSurface failed: %s",
++                     qemu_egl_get_error_string());
++        cocoa_gl_init_failed();
++        return false;
++    }
++
++    if (!eglMakeCurrent(qemu_egl_display, cocoa_gl_surface,
++                        cocoa_gl_surface, qemu_egl_rn_ctx)) {
++        error_report("cocoa: eglMakeCurrent failed: %s",
++                     qemu_egl_get_error_string());
++        cocoa_gl_init_failed();
++        return false;
++    }
++
++    egl_init_thread = pthread_self();
++    egl_thread_set = true;
++    return true;
++}
++
++static void cocoa_gl_init_bh(void *opaque)
++{
++    cocoa_gl_lazy_init();
++}
++
++static QEMUGLContext cocoa_gl_create_context(DisplayGLCtx *dgc,
++                                               QEMUGLParams *params)
++{
++    if (!cocoa_gl_lazy_init()) {
++        return NULL;
++    }
++    return qemu_egl_create_context(dgc, params, qemu_egl_rn_ctx);
++}
++
++static int cocoa_gl_ctx_make_current(DisplayGLCtx *dgc, QEMUGLContext ctx)
++{
++    pthread_t cur = pthread_self();
++
++    if (!cocoa_gl_lazy_init()) {
++        return -1;
++    }
++
++    if (!pthread_equal(cur, egl_init_thread)) {
++        error_report("cocoa: eglMakeCurrent on wrong thread");
++        return -1;
++    }
++
++    EGLBoolean b = eglMakeCurrent(qemu_egl_display, cocoa_gl_surface,
++                                  cocoa_gl_surface, ctx);
++    if (!b) {
++        error_report("cocoa: eglMakeCurrent failed: %s",
++                     qemu_egl_get_error_string());
++        return -1;
++    }
++    return 0;
++}
++
++static const DisplayGLCtxOps cocoa_gl_ctx_ops = {
++    .dpy_gl_ctx_is_compatible_dcl = cocoa_gl_is_compatible_dcl,
++    .dpy_gl_ctx_create       = cocoa_gl_create_context,
++    .dpy_gl_ctx_destroy      = qemu_egl_destroy_context,
++    .dpy_gl_ctx_make_current = cocoa_gl_ctx_make_current,
++};
++
++static void cocoa_early_init(DisplayOptions *opts)
++{
++    if (opts->has_gl && opts->gl != DISPLAY_GL_MODE_OFF) {
++        if (opts->gl == DISPLAY_GL_MODE_CORE) {
++            error_report("cocoa: gl=core is not supported (ANGLE provides "
++                         "only GL ES); use gl=on or gl=es");
++            exit(1);
++        }
++        pending_gl_mode = opts->gl;
++        cocoa_gl_enabled = true;
++        display_opengl = 1;
++    }
++}
++
++#else /* !CONFIG_OPENGL */
++static void cocoa_early_init(DisplayOptions *opts) { }
++#endif
++
++static const DisplayChangeListenerOps *cocoa_dcl_ops(void)
++{
++#ifdef CONFIG_OPENGL
++    if (cocoa_gl_enabled) {
++        return &dcl_gl_ops;
++    }
++#endif
++    return &dcl_ops;
++}
++
+ static CGEventRef handleTapEvent(CGEventTapProxy proxy, CGEventType type, CGEventRef cgEvent, void *userInfo)
+ {
+     QemuCocoaView *view = userInfo;
+@@ -299,7 +634,7 @@ - (void) selectConsoleLocked:(unsigned int)index
+ 
+     qemu_console_unregister_listener(&dcl);
+     qkbd_state_switch_console(kbd, con);
+-    qemu_console_register_listener(con, &dcl, &dcl_ops);
++    qemu_console_register_listener(con, &dcl, cocoa_dcl_ops());
+     [self notifyMouseModeChange];
+     [self updateUIInfo];
+ }
+@@ -407,6 +742,7 @@ - (void) drawRect:(NSRect) rect
+         int h = pixman_image_get_height(pixman_image);
+         int bitsPerPixel = PIXMAN_FORMAT_BPP(pixman_image_get_format(pixman_image));
+         int stride = pixman_image_get_stride(pixman_image);
++        pthread_mutex_lock(&cocoa_draw_lock);
+         CGDataProviderRef dataProviderRef = CGDataProviderCreateWithData(
+             NULL,
+             pixman_image_get_data(pixman_image),
+@@ -446,6 +782,7 @@ - (void) drawRect:(NSRect) rect
+         }
+         CGImageRelease (imageRef);
+         CGDataProviderRelease(dataProviderRef);
++        pthread_mutex_unlock(&cocoa_draw_lock);
+     }
+ }
+ 
+@@ -2019,8 +2356,24 @@ static void cocoa_display_init(DisplayState *ds, DisplayOptions *opts)
+     add_console_menu_entries();
+     addRemovableDevicesMenuItems();
+ 
++#ifdef CONFIG_OPENGL
++    if (cocoa_gl_enabled) {
++        cocoa_gl_ctx.ops = &cocoa_gl_ctx_ops;
++        qemu_console_set_display_gl_ctx(qemu_console_lookup_default(),
++                                        &cocoa_gl_ctx);
++        /*
++         * Initialize EGL on the main-loop thread before the first
++         * virtio-gpu command, so virgl_renderer_init() already sees
++         * qemu_egl_display and picks the same flags on every (re)init.
++         */
++        aio_bh_schedule_oneshot(qemu_get_aio_context(), cocoa_gl_init_bh,
++                                NULL);
++        COCOA_DEBUG("qemu_cocoa: GL scanout enabled via ANGLE EGL\n");
++    }
++#endif
++
+     qemu_console_register_listener(qemu_console_lookup_default(),
+-                                   &dcl, &dcl_ops);
++                                   &dcl, cocoa_dcl_ops());
+     kbd = qkbd_state_init(dcl.con);
+     qemu_add_mouse_mode_change_notifier(&mouse_mode_change_notifier);
+     [cocoaView notifyMouseModeChange];
+@@ -2047,6 +2400,24 @@ static void cocoa_display_cleanup(void)
+ 
+     qemu_console_unregister_listener(&dcl);
+     g_clear_pointer(&kbd, qkbd_state_free);
++#ifdef CONFIG_OPENGL
++    /*
++     * GL objects may only be released on the EGL thread; if cleanup runs
++     * elsewhere, leave them to process exit rather than break ANGLE's
++     * single-thread rule.
++     */
++    if (cocoa_gl_enabled && cocoa_gl_make_current_rn()) {
++        egl_fb_destroy(&cocoa_guest_fb);
++        egl_fb_destroy(&cocoa_blit_fb);
++        eglMakeCurrent(qemu_egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE,
++                       EGL_NO_CONTEXT);
++        eglDestroySurface(qemu_egl_display, cocoa_gl_surface);
++        cocoa_gl_surface = EGL_NO_SURFACE;
++        egl_thread_set = false;
++        egl_init_failed = true;
++    }
++    g_clear_pointer(&cocoa_gl_ds, qemu_free_displaysurface);
++#endif
+     qemu_remove_mouse_mode_change_notifier(&mouse_mode_change_notifier);
+     qemu_clipboard_peer_unregister(&cbpeer);
+     g_clear_pointer(&cbinfo, qemu_clipboard_info_unref);
+@@ -2057,6 +2428,7 @@ static void cocoa_display_cleanup(void)
+ 
+ static QemuDisplay qemu_display_cocoa = {
+     .type       = DISPLAY_TYPE_COCOA,
++    .early_init = cocoa_early_init,
+     .init       = cocoa_display_init,
+     .cleanup    = cocoa_display_cleanup,
+ };
+diff --git a/ui/egl-helpers.c b/ui/egl-helpers.c
+index cb9c1e839c..798728dca2 100644
+--- a/ui/egl-helpers.c
++++ b/ui/egl-helpers.c
+@@ -132,8 +132,15 @@ void egl_fb_setup_new_tex(egl_fb *fb, int width, int height)
+ 
+     glGenTextures(1, &texture);
+     glBindTexture(GL_TEXTURE_2D, texture);
+-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height,
+-                 0, GL_BGRA, GL_UNSIGNED_BYTE, 0);
++    /*
++     * GLES requires format to match internalformat.  The texture's byte
++     * order then differs between desktop GL and GLES, but egl_fb_read()
++     * still reads back as GL_BGRA, which GLES (ANGLE) supports through
++     * EXT_read_format_bgra.
++     */
++    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0,
++                 epoxy_is_desktop_gl() ? GL_BGRA : GL_RGBA,
++                 GL_UNSIGNED_BYTE, 0);
+ 
+     egl_fb_setup_for_tex(fb, width, height, texture, true);
+ }
+@@ -491,7 +498,8 @@ EGLSurface qemu_egl_init_surface_x11(EGLContext ectx, EGLNativeWindowType win)
+ 
+ /* ---------------------------------------------------------------------- */
+ 
+-#if defined(CONFIG_X11) || defined(CONFIG_GBM) || defined(WIN32)
++#if defined(CONFIG_X11) || defined(CONFIG_GBM) || defined(WIN32) || \
++    defined(CONFIG_COCOA)
+ 
+ /*
+  * Taken from glamor_egl.h from the Xorg xserver, which is MIT licensed
+@@ -529,7 +537,12 @@ EGLDisplay qemu_egl_get_display(EGLNativeDisplayType native,
+     /* In practise any EGL 1.5 implementation would support the EXT extension */
+     if (epoxy_has_egl_extension(NULL, "EGL_EXT_platform_base")) {
+         if (platform != 0) {
+-            dpy = eglGetPlatformDisplayEXT(platform, native, NULL);
++            /*
++             * EGLNativeDisplayType is a pointer on most platforms but an
++             * integer in ANGLE's macOS headers; go via uintptr_t for both.
++             */
++            dpy = eglGetPlatformDisplayEXT(platform,
++                                           (void *)(uintptr_t)native, NULL);
+         }
+     }
+ 
+@@ -621,6 +634,30 @@ int qemu_egl_init_dpy_mesa(EGLNativeDisplayType dpy, DisplayGLMode mode)
+ }
+ #endif
+ 
++#ifdef CONFIG_COCOA
++int qemu_egl_init_dpy_cocoa(EGLNativeDisplayType dpy, DisplayGLMode mode)
++{
++    /*
++     * ANGLE provides EGL on macOS via Metal.  It only supports GL ES, so
++     * map the generic "on" request to ES and reject an explicit core
++     * profile request.
++     */
++    if (mode == DISPLAY_GL_MODE_CORE) {
++        error_report("egl: ANGLE on macOS supports only gl=es");
++        return -1;
++    }
++    if (mode == DISPLAY_GL_MODE_ON) {
++        mode = DISPLAY_GL_MODE_ES;
++    }
++
++    if (qemu_egl_init_dpy(dpy, 0, mode) < 0) {
++        return -1;
++    }
++
++    return 0;
++}
++#endif
++
+ 
+ #ifdef WIN32
+ int qemu_egl_init_dpy_win32(EGLNativeDisplayType dpy, DisplayGLMode mode)
+@@ -709,7 +746,25 @@ bool egl_init(const char *rendernode, DisplayGLMode mode, Error **errp)
+         return false;
+     }
+ 
+-#ifdef WIN32
++#if defined(CONFIG_COCOA)
++    /*
++     * ANGLE on macOS: use the default display, force GL ES.  This applies
++     * to every EGL user in a macOS build (cocoa, egl-headless, dbus, ...);
++     * there are no DRM render nodes on macOS.
++     */
++    if (rendernode) {
++        warn_report("egl: rendernode is not supported on macOS, ignoring");
++    }
++    if (qemu_egl_init_dpy_cocoa(EGL_DEFAULT_DISPLAY, mode) < 0) {
++        error_setg(errp, "egl: cocoa/ANGLE init failed");
++        return false;
++    }
++    qemu_egl_rn_ctx = qemu_egl_init_ctx();
++    if (!qemu_egl_rn_ctx) {
++        error_setg(errp, "egl: egl_init_ctx failed");
++        return false;
++    }
++#elif defined(WIN32)
+     if (qemu_egl_init_dpy_win32(EGL_DEFAULT_DISPLAY, mode) < 0) {
+         error_setg(errp, "egl: init failed");
+         return false;

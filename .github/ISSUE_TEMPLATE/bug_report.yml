@@ -1,0 +1,29 @@
+name: Something went wrong
+description: A part of Kennel that does not work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got. Issues are public, so leave out anything private.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: System and version of Kennel
+      placeholder: Windows 11, Kennel 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: System inside the machine
+      placeholder: Ubuntu 26.10
+  - type: textarea
+    id: log
+    attributes:
+      label: log.txt
+      description: If a machine does not start, the reason is in log.txt in its folder. Preferences shows where the machines are.
+      render: text

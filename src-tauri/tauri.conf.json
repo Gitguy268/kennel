@@ -1,0 +1,42 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Kennel",
+  "version": "0.1.0",
+  "identifier": "io.github.gitguy268.kennel",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1440",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Kennel",
+        "width": 1080,
+        "height": 760,
+        "minWidth": 560,
+        "minHeight": 460,
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "trafficLightPosition": { "x": 18, "y": 26 }
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "category": "Utility",
+    "copyright": "Copyright (c) 2026 Lucas Van De Weerd",
+    "shortDescription": "Virtual machines without the setup",
+    "resources": { "../LICENSE": "LICENSE", "../NOTICE": "NOTICE", "../THIRD-PARTY-LICENSES.txt": "THIRD-PARTY-LICENSES.txt" },
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": { "minimumSystemVersion": "15.0", "signingIdentity": "-" },
+    "linux": { "deb": { "depends": ["curl", "qemu-system-x86", "qemu-system-gui", "qemu-system-modules-opengl", "qemu-utils", "ovmf"] } }
+  }
+}

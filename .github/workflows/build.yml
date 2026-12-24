@@ -1,0 +1,113 @@
+name: Builds
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: builds-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, name: Mac, bundles: 'app,dmg' }
+          - { os: windows-2022, name: Windows, bundles: nsis }
+          - { os: ubuntu-24.04, name: Linux, bundles: 'deb,appimage' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev librsvg2-dev libayatana-appindicator3-dev patchelf xvfb \
+          qemu-system-x86 qemu-system-gui qemu-system-modules-opengl qemu-utils ovmf
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
+      - name: Interface tests in WebKit
+        if: matrix.os == 'macos-15'
+        run: npx playwright install webkit && npm run test:ui
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Drive the real app and a real machine
+        # The Mac runners can't run machines, so this part is tested by hand there.
+        if: runner.os != 'macOS'
+        env:
+          KENNEL_ACCEL: ${{ runner.os == 'Windows' && 'tcg,thread=multi' || 'kvm' }}
+          SLOW: ${{ runner.os == 'Windows' && '1' || '' }}
+        run: |
+          npm run tauri -- build --debug --no-bundle --features e2e
+          if [ "$RUNNER_OS" = Linux ]; then
+            # Runners have KVM, but only for the group kvm.
+            sudo chmod 666 /dev/kvm
+            run="xvfb-run -a"
+          fi
+          ${run:-} node tests/app.mjs src-tauri/target/debug/kennel
+      - name: Build the installers
+        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Kennel-${{ matrix.os }}
+          path: |
+            src-tauri/target/release/bundle/*/*.dmg
+            src-tauri/target/release/bundle/*/*.exe
+            src-tauri/target/release/bundle/*/*.deb
+            src-tauri/target/release/bundle/*/*.AppImage
+          if-no-files-found: error
+
+  release:
+    name: Attach to the GitHub release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: art
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          mkdir out
+          find art -type f -exec cp {} out/ \;
+          [ "$(ls out | wc -l)" = 4 ] || { ls out; echo "::error::expected 4 files"; exit 1; }
+          (cd out && sha256sum -- * > SHA256SUMS && cat SHA256SUMS)
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" out/* --clobber
+          else
+            gh release create "$TAG" out/* --verify-tag --latest --title "Kennel ${TAG#v}" \
+              --notes "The first start needs one extra step because the app is not signed: see [Install](https://github.com/$GH_REPO#install)."
+          fi

@@ -1,0 +1,38 @@
+name: Catalogue
+
+# Looks up the newest versions of every system once a week and proposes the changes.
+on:
+  schedule:
+    - cron: '20 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: node scripts/catalogue.mjs
+      - run: npm test
+      - name: Propose the changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet -- src-tauri/catalogue.json && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C catalogue
+          git commit -qm "Update the catalogue" -- src-tauri/catalogue.json
+          git push -qf origin catalogue
+          gh pr view catalogue --json state --jq .state 2> /dev/null | grep -q OPEN || gh pr create --head catalogue --title "Update the catalogue" --body "Newest versions and checksums, looked up by \`scripts/catalogue.mjs\`. Links that no longer work are gone."

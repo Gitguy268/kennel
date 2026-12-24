@@ -1,0 +1,21 @@
+Kennel
+Copyright (c) 2026 Lucas Van De Weerd. MIT licence, see LICENSE.
+
+Machines run in QEMU, a separate program under the GNU GPL, version 2. Kennel downloads its own
+build of it on Mac and Windows and uses the one of the system on Linux. The source code, the
+patches and the licences of everything in it: engine/SOURCES.md.
+
+The list of systems is made with quickget from Quickemu
+(https://github.com/quickemu-project/quickemu), and src-tauri/src/autounattend.xml is adapted from
+Quickemu. MIT, Copyright (c) 2020-2026 Martin Wimpress and contributors.
+
+The marks of the systems come from Simple Icons (https://simpleicons.org), CC0. The names and marks
+belong to their owners. Kennel is not affiliated with any of them.
+
+Font: Schibsted Grotesk, SIL Open Font License 1.1.
+
+The licence texts of the libraries in the app are in THIRD-PARTY-LICENSES.txt.
+
+Drivers for Windows machines come from the virtio-win project
+(https://github.com/virtio-win/kvm-guest-drivers-windows) and are downloaded only when you make a
+Windows machine.

@@ -1,0 +1,51 @@
+#!/bin/bash
+# Builds the Windows engine: QEMU for 64-bit Intel and AMD computers.
+#   Run it in an MSYS2 UCRT64 shell. It needs these packages, each with mingw-w64-ucrt-x86_64- in
+#   front: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject
+#   libepoxy SDL2; and also: bison flex diffutils patch make
+#   engine/build-windows.sh [work folder]    ->  <work folder>/kennel-engine-windows-x64.tar.gz
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+work=${1:-$PWD/engine-build}
+out=$work/kennel-engine
+mkdir -p "$work" && cd "$work"
+QEMU=qemu-11.2.0
+[ -f $QEMU.tar.xz ] || curl -fL --retry 3 -sS -O https://download.qemu.org/$QEMU.tar.xz
+echo "baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5  $QEMU.tar.xz" | sha256sum -c -
+# Some links in the source point at files that come later in the archive, which Windows can't make at once.
+[ -d $QEMU ] || tar xf $QEMU.tar.xz 2> /dev/null || tar xf $QEMU.tar.xz
+cd $QEMU
+[ -f build/build.ninja ] || ./configure --target-list=x86_64-softmmu --without-default-features \
+  --enable-whpx --enable-tcg --enable-system --enable-tools --enable-sdl --enable-opengl --enable-virglrenderer --enable-slirp \
+  --enable-pixman --enable-png --enable-dsound --enable-zstd --enable-vdi --enable-vhdx --enable-vmdk --enable-vpc \
+  --enable-fdt=internal --disable-docs --disable-werror --with-pkgversion=Kennel > ../configure.log 2>&1 || { tail -60 ../configure.log; exit 1; }
+grep -E "WHPX|virglrenderer|OpenGL|SDL support|slirp|dsound" ../configure.log || true
+ninja -C build qemu-system-x86_64.exe qemu-img.exe > ../qemu.log 2>&1 || { grep -A15 -m3 "FAILED\|error:" ../qemu.log; exit 1; }
+
+rm -rf "$out" && mkdir -p "$out/share" "$out/licences"
+cp build/qemu-system-x86_64.exe build/qemu-img.exe "$out/"
+strip "$out"/*.exe
+bunzip2 -kc pc-bios/edk2-x86_64-code.fd.bz2 > "$out/share/edk2-x86_64-code.fd"
+cp pc-bios/{bios-256k.bin,kvmvapic.bin,linuxboot_dma.bin,vgabios-stdvga.bin,vgabios-virtio.bin,vgabios-ramfb.bin,efi-virtio.rom,efi-e1000.rom,efi-e1000e.rom} "$out/share/"
+
+# Every library that is not part of Windows. ANGLE is loaded by name, so ldd does not see it.
+cp /ucrt64/bin/{libEGL,libGLESv2}.dll "$out/"
+copy_libraries() { ldd "$1" | awk '/\/ucrt64\/bin\//{print $3}' | while read -r lib; do [ -f "$out/$(basename "$lib")" ] || cp "$lib" "$out/"; done; }
+for f in "$out"/*.exe "$out"/lib{EGL,GLESv2}.dll; do copy_libraries "$f"; done
+
+cp COPYING "$out/licences/QEMU-GPL-2.0.txt"
+cp COPYING.LIB "$out/licences/LGPL-2.1.txt"
+cp pc-bios/edk2-licenses.txt "$out/licences/"
+cp "$here/SOURCES.md" "$out/licences/"
+{
+  echo "Libraries from MSYS2 (https://packages.msys2.org). Each page links to the source and the build recipe."
+  for f in "$out"/*.dll; do pacman -Qo "/ucrt64/bin/$(basename "$f")" | sed 's/.* is owned by //'; done | sort -u
+} > "$out/licences/MSYS2-packages.txt"
+for p in $(awk 'NR>1{print $1}' "$out/licences/MSYS2-packages.txt"); do
+  name=${p#mingw-w64-ucrt-x86_64-}
+  [ -d "/ucrt64/share/licenses/$name" ] && cp -r "/ucrt64/share/licenses/$name" "$out/licences/" || echo "$name: no licence folder in the package"
+done
+# It has to work without MSYS2 around it.
+(cd "$out" && PATH=/c/Windows/System32 ./qemu-system-x86_64.exe --version && PATH=/c/Windows/System32 ./qemu-system-x86_64.exe -accel help -display help)
+cd "$work" && tar czf kennel-engine-windows-x64.tar.gz kennel-engine
+ls -lh kennel-engine-windows-x64.tar.gz

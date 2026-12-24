@@ -1,0 +1,76 @@
+Show at most one frame per 16 ms in the Mac window.
+
+Goes on top of cocoa-opengl.patch, which copies the whole frame back on every
+update. That made the start menu of a disc take ten seconds to draw.
+
+SPDX-License-Identifier: GPL-2.0-or-later
+
+--- a/ui/cocoa.m
++++ b/ui/cocoa.m
+@@ -340,13 +340,21 @@
+     }
+ }
+ 
+-static void cocoa_gl_flush(DisplayChangeListener *dcl,
+-                           uint32_t x, uint32_t y,
+-                           uint32_t w, uint32_t h)
++/*
++ * The readback below costs the same for one changed letter as for a whole
++ * screen, and firmware and boot menus flush after every letter.  So at most
++ * one frame is shown per COCOA_GL_FRAME_MS; cocoa_gl_refresh() shows the last.
++ */
++#define COCOA_GL_FRAME_MS 16
++static int64_t cocoa_gl_shown;
++static bool cocoa_gl_waiting;
++
++static void cocoa_gl_show(void)
+ {
+     GLint sx0, sy0, sx1, sy1;
+ 
+-    COCOA_DEBUG("qemu_cocoa: cocoa_gl_flush\n");
++    cocoa_gl_waiting = false;
++    cocoa_gl_shown = qemu_clock_get_ms(QEMU_CLOCK_REALTIME);
+ 
+     if (!cocoa_guest_fb.texture || !cocoa_gl_ds || !cocoaView ||
+         !cocoa_gl_make_current_rn()) {
+@@ -382,11 +390,31 @@
+     });
+ }
+ 
++static void cocoa_gl_flush(DisplayChangeListener *dcl,
++                           uint32_t x, uint32_t y,
++                           uint32_t w, uint32_t h)
++{
++    if (qemu_clock_get_ms(QEMU_CLOCK_REALTIME) - cocoa_gl_shown <
++        COCOA_GL_FRAME_MS) {
++        cocoa_gl_waiting = true;
++        return;
++    }
++    cocoa_gl_show();
++}
++
++static void cocoa_gl_refresh(DisplayChangeListener *dcl)
++{
++    cocoa_refresh(dcl);
++    if (cocoa_gl_waiting) {
++        cocoa_gl_show();
++    }
++}
++
+ static const DisplayChangeListenerOps dcl_gl_ops = {
+     .dpy_name                = "cocoa-gl",
+     .dpy_gfx_update          = cocoa_update,
+     .dpy_gfx_switch          = cocoa_gl_switch,
+-    .dpy_refresh             = cocoa_refresh,
++    .dpy_refresh             = cocoa_gl_refresh,
+     .dpy_mouse_set           = cocoa_mouse_set,
+     .dpy_cursor_define       = cocoa_cursor_define,
+     .dpy_gl_scanout_disable  = cocoa_gl_scanout_disable,
+@@ -546,6 +574,7 @@
+ {
+ #ifdef CONFIG_OPENGL
+     if (cocoa_gl_enabled) {
++        dcl.update_interval = COCOA_GL_FRAME_MS;
+         return &dcl_gl_ops;
+     }
+ #endif

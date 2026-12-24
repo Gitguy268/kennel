@@ -1,0 +1,81 @@
+name: Engine
+
+# Builds QEMU for Mac and Windows and puts it in a draft release. Run it by hand after a change in
+# engine/, then copy the checksums it prints to engine/*.sha256 and publish the draft.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release for the engine, the same as RELEASE in src-tauri/src/engine.rs
+        default: engine-1
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: brew install -q glib pixman libpng zstd pkgconf ninja
+      - run: engine/build-mac.sh "$PWD/work"
+      - run: work/kennel-engine/bin/qemu-system-aarch64 --version && otool -l work/kennel-engine/bin/qemu-system-aarch64 | grep -A2 minos
+      - name: Collect the source code
+        run: |
+          mkdir source && cp work/get/*.tar.* source/ && cp -R engine source/kennel-engine-scripts
+          tar cf work/kennel-engine-sources.tar source
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-mac
+          path: |
+            work/kennel-engine-macos-arm64.tar.gz
+            work/kennel-engine-sources.tar
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: bison flex diffutils patch make
+          pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2
+      - run: engine/build-windows.sh "$PWD/work"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-windows
+          path: work/kennel-engine-windows-x64.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd out && find . -type f -exec mv -n {} . \; ; ls -l
+          sha256sum *.tar.gz *.tar | tee -a "$GITHUB_STEP_SUMMARY"
+          gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --latest=false --title "Engine ${TAG#engine-}" \
+            --notes "QEMU for Kennel, which downloads it by itself. You don't need these files. QEMU is licensed under the GPL-2.0; the source is in kennel-engine-sources.tar and in the engine folder of this repository."
+          gh release upload "$TAG" *.tar.gz *.tar --clobber
