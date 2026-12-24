@@ -15,7 +15,7 @@
       machines.push({ ...m, id: `0000000${++n}`, disc: file ?? null, gpu: true, vulkan: false, clipboard: true, used: 0, state: 'setup', job: { step: 'Downloading', done: 1.2e9, total: 4.6e9, error: null } })
     },
     start: ({ id }) => void (machines.find((m) => m.id === id).state = 'running'),
-    power: ({ id }) => void (machines.find((m) => m.id === id).state = 'off'),
+    power: ({ id }) => void (window.deaf || (machines.find((m) => m.id === id).state = 'off')),
     cancel: ({ id }) => void (machines.find((m) => m.id === id).job = null),
     resume: ({ id }) => void (machines.find((m) => m.id === id).job = { step: 'Checking the download', done: 0, total: 0, error: null }),
     change: ({ id, change }) => void Object.assign(machines.find((m) => m.id === id), change),

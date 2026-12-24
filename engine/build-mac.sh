@@ -15,13 +15,19 @@ fetch() {
   echo "$1  $file" | shasum -a 256 -c - > /dev/null || { rm -f "$file"; echo "Wrong checksum: $2" >&2; exit 1; }
   [ -d "src/$3" ] || tar xf "$file" -C src
 }
+# checkout <commit> <repository> <folder>: for a site that shows build servers a robot check instead of the file
+checkout() {
+  [ -d "src/$3" ] && return
+  git init -q "src/$3" && git -C "src/$3" fetch -q --depth 1 "$2" "$1" && git -C "src/$3" -c advice.detachedHead=false checkout -q "$1"
+  git -C "src/$3" archive --prefix="$3/" "$1" | gzip > "get/$3.tar.gz"
+}
 QEMU=qemu-11.2.0 VIRGL=virglrenderer-1.3.0 SLIRP=libslirp-v4.9.8
 EPOXY=libepoxy-d1f952c4565c389d82fd1657153e84e050f35b27
 SPICE=spice-protocol-0.14.5
 EGL=EGL-Registry-aa39a34729e6d20b0b982e279c351976a5c91075
 fetch baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5 https://download.qemu.org/$QEMU.tar.xz $QEMU
-fetch 088040d130eaa0458a978fe7867fbfb1fcf1fdff52bf3b27a00658828bc4189f https://gitlab.freedesktop.org/virgl/virglrenderer/-/archive/1.3.0/$VIRGL.tar.bz2 $VIRGL
-fetch 8e6419aba575d9b35a188ae3c1f2c4ba5140469100823561122bd890e5b94bae https://gitlab.freedesktop.org/slirp/libslirp/-/archive/v4.9.8/$SLIRP.tar.gz $SLIRP
+checkout ca50e008863837e094747a69974dde3ae148aeaa https://gitlab.freedesktop.org/virgl/virglrenderer.git $VIRGL
+checkout 73e7e5f592966de8cda3479869328c3dd7a13ef8 https://gitlab.freedesktop.org/slirp/libslirp.git $SLIRP
 fetch baf58449f6e89d19f475899ad5fb9196fdc46c03cc53233f4e39cf2978f9cff7 https://www.spice-space.org/download/releases/$SPICE.tar.xz $SPICE
 fetch a6f08482749647394c36963c030ba97710ef49355677a1564e7d6c1211d628d5 https://github.com/anholt/libepoxy/archive/${EPOXY#libepoxy-}.tar.gz $EPOXY
 fetch 30de85cedb5be74632ac283c9a645705016e2779845fc4e15d8bea0dd0ad44c4 https://github.com/KhronosGroup/EGL-Registry/archive/${EGL#EGL-Registry-}.tar.gz $EGL

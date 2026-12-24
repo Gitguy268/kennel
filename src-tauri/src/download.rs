@@ -2,11 +2,11 @@
 
 use sha2::{Digest, Sha256, Sha512};
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const CANCELLED: &str = "cancelled";
@@ -98,7 +98,20 @@ fn once(url: &str, half: &Path, redirects: &str, cancel: &AtomicBool, progress: 
     curl.args(["--", url]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = curl.spawn().map_err(|_| "Kennel needs the program curl. Install it and try again.")?;
     let mut bytes = child.stdout.take().unwrap();
-    let copy = std::thread::spawn(move || std::io::copy(&mut bytes, &mut file).and_then(|_| file.sync_all()));
+    // Counted here, because some drives tell the size of an open file a minute late.
+    let count = Arc::new(AtomicU64::new(have));
+    let counter = count.clone();
+    let copy = std::thread::spawn(move || {
+        let mut buf = vec![0; 1 << 18];
+        loop {
+            let n = bytes.read(&mut buf)?;
+            if n == 0 {
+                return file.sync_all();
+            }
+            file.write_all(&buf[..n])?;
+            counter.fetch_add(n as u64, Ordering::Relaxed);
+        }
+    });
     let status = loop {
         if cancel.load(Ordering::Relaxed) {
             let _ = child.kill();
@@ -106,7 +119,7 @@ fn once(url: &str, half: &Path, redirects: &str, cancel: &AtomicBool, progress: 
             let _ = copy.join();
             return Err(CANCELLED.into());
         }
-        progress(Some(length(half)));
+        progress(Some(count.load(Ordering::Relaxed)));
         if copy.is_finished()
             && let Some(status) = child.try_wait().map_err(|e| e.to_string())?
         {
@@ -193,7 +206,7 @@ pub fn fetch(url: &str, expected: Option<&str>, target: &Path, cancel: &AtomicBo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
+    use std::io::{BufRead, BufReader};
     use std::net::TcpListener;
 
     /// Serves `body` with ranges, and says which ranges were asked for.

@@ -77,11 +77,16 @@ const tests = {
     await button(page, 'Start').click()
     await button(page, 'Shut down').click()
     await button(page, 'Start').click()
+    await page.evaluate(() => (window.deaf = true))
+    await button(page, 'Shut down').click()
+    assert.ok(await button(page, 'Shutting down').isDisabled())
+    await page.evaluate(() => ((window.deaf = false), (Date.now = ((t) => () => t + 31000)(Date.now()))))
+    await page.getByText('It is still on.').waitFor()
     await button(page, 'Force off').click()
-    assert.deepEqual((await said(page, 'power')).map((p) => p.what), ['shutdown'])
+    assert.deepEqual((await said(page, 'power')).map((p) => p.what), ['shutdown', 'shutdown'])
     await page.getByRole('dialog').getByRole('button', { name: 'Force off' }).click()
     await button(page, 'Start').waitFor()
-    assert.deepEqual((await said(page, 'power')).map((p) => p.what), ['shutdown', 'off'])
+    assert.deepEqual((await said(page, 'power')).map((p) => p.what), ['shutdown', 'shutdown', 'off'])
   },
   async 'Windows acceleration that is off can be turned on'({ open }) {
     const page = await open({ set: { machines: [machine()] } })
