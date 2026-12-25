@@ -23,11 +23,12 @@ pub struct Qmp {
 impl Qmp {
     pub fn connect(socket: &Path) -> Result<Qmp, String> {
         let text = |e: std::io::Error| e.to_string();
-        // Only one caller can wait in line, and a Mac refuses the next one.
-        let end = Instant::now() + Duration::from_secs(3);
+        // Only one caller can wait in line. A Mac refuses the next one, Windows says that a queue is full (10055).
+        let full = |e: &std::io::Error| e.kind() == ErrorKind::ConnectionRefused || (cfg!(windows) && e.raw_os_error() == Some(10055));
+        let end = Instant::now() + Duration::from_secs(8);
         let write = loop {
             match UnixStream::connect(socket) {
-                Err(e) if e.kind() == ErrorKind::ConnectionRefused && Instant::now() < end => std::thread::sleep(Duration::from_millis(30)),
+                Err(e) if full(&e) && Instant::now() < end => std::thread::sleep(Duration::from_millis(30)),
                 other => break other.map_err(text)?,
             }
         };
