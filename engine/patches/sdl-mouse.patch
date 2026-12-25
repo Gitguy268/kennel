@@ -1,0 +1,44 @@
+Kennel: change the SDL window for a new mouse mode on the main thread only. Without this a
+machine on Windows freezes for good when its system turns the USB tablet on.
+Licence: GPL-2.0-or-later, as QEMU.
+
+--- a/ui/sdl2.c	2026-12-25 02:31:43
++++ b/ui/sdl2.c	2026-12-25 02:31:43
+@@ -24,6 +24,7 @@
+ /* Ported SDL 1.2 code to 2.0 by Dave Airlie. */
+ 
+ #include "qemu/osdep.h"
++#include "qemu/main-loop.h"
+ #include "qemu/module.h"
+ #include "qemu/cutils.h"
+ #include "ui/console.h"
+@@ -296,8 +297,11 @@
+     }
+ }
+ 
+-static void sdl_mouse_mode_change(Notifier *notify, void *data)
++static void sdl_mouse_mode_change_bh(void *opaque)
+ {
++    if (!sdl2_console) {
++        return;
++    }
+     if (qemu_input_is_absolute(sdl2_console[0].dcl.con)) {
+         if (!absolute_enabled) {
+             absolute_enabled = 1;
+@@ -310,6 +314,16 @@
+         }
+         absolute_enabled = 0;
+     }
++}
++
++/*
++ * The guest can cause this on a vCPU thread, which holds the BQL. On Windows,
++ * changing the window there waits for the main thread, which waits for the BQL.
++ */
++static void sdl_mouse_mode_change(Notifier *notify, void *data)
++{
++    aio_bh_schedule_oneshot(qemu_get_aio_context(), sdl_mouse_mode_change_bh,
++                            NULL);
+ }
+ 
+ static void sdl_send_mouse_event(struct sdl2_console *scon, int dx, int dy,

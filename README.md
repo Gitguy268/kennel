@@ -103,6 +103,7 @@ On GitHub's computers, at every change: the installers for the three systems are
 - No Kennel for Macs with Intel processors or for Windows on Arm.
 - No automatic updates. Download the new version yourself.
 - On a Mac with a Retina screen, Linux is drawn at normal sharpness, so that text has a readable size. Windows uses the full sharpness.
+- On Windows and Linux computers a card can show the logo of the system where a Mac shows its live screen.
 - Copy and paste between your computer and a Linux machine needs the program `spice-vdagent` inside it. Most desktops have it already.
 - 75 of the 370 discs have no strong checksum, because their makers publish none. Kennel says so before you create the machine.
 
