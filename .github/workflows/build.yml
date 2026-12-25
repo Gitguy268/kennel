@@ -75,7 +75,14 @@ jobs:
           fi
           ${run:-} node tests/app.mjs src-tauri/target/debug/kennel
       - name: Build the installers
-        run: npm run tauri -- build --bundles ${{ matrix.bundles }}
+        run: |
+          # The Mac runners often say "Resource busy" when the disk image is made. The app is built by then, so trying again is quick.
+          for try in 1 2 3 4 5; do
+            npm run tauri -- build --bundles ${{ matrix.bundles }} && exit 0
+            [ "$RUNNER_OS" = macOS ] || exit 1
+            sleep 20
+          done
+          exit 1
       - uses: actions/upload-artifact@v7
         with:
           name: Kennel-${{ matrix.os }}
