@@ -799,12 +799,15 @@ fn launch(engine: &Engine, m: &Machine, folder: &Path, socket: &Path, arguments:
     let mut child = command.spawn().map_err(|e| format!("The engine could not be started: {e}"))?;
     qmp::remember(socket, child.id())?;
     let end = Instant::now() + Duration::from_secs(30);
+    let mut answers = 0;
     loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             let said = fs::read_to_string(&log).unwrap_or_default();
             return Err(if said.trim().is_empty() { format!("{SILENT} ({status}).") } else { said.trim().to_string() });
         }
-        if qmp::ask(socket, "query-status", json!({})).is_ok() {
+        answers = if qmp::ask(socket, "query-status", json!({})).is_ok() { answers + 1 } else { 0 };
+        // The first answer can come just before the window opens, and a bad graphics driver ends it there.
+        if answers == 4 {
             // Collects the exit code later, so no dead process stays in the list.
             std::thread::spawn(move || child.wait());
             return Ok(());

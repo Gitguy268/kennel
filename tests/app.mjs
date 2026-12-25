@@ -93,6 +93,7 @@ async function inside(part, arch, port, folder, slow, imported) {
       done('download and start')
       const m = await only()
       ok('no picture', (await until('picture', () => invoke('preview', { id: m.id }).catch(() => 0))).byteLength > 200)
+      ok('OpenGL did not start', (await only()).gpu)
       const heard = async () => Number(await invoke('e2e_heard', { port }))
       const end = performance.now() + (slow ? 400000 : 75000)
       // Typing too early lands in the start menu. The picture stands still once Alpine asks for a name.

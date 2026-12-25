@@ -56,7 +56,7 @@ Machines run on your real processor, through the part of your system that is mad
 | macOS | Metal, by Apple's own framework |
 | Windows | A smooth desktop, but no 3D. There is no signed open 3D driver for Windows machines yet. |
 
-On a Mac the OpenGL inside the machine is version 2.1 (OpenGL ES 3.0). Desktops, browsers and video work with it; some games and 3D programs want more.
+On a Mac and on Windows the OpenGL inside the machine is version 2.1 (OpenGL ES 3.0). Desktops, browsers and video work with it; some games and 3D programs want more.
 
 If OpenGL does not start on your computer, Kennel uses a plain picture instead.
 

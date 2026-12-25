@@ -147,7 +147,8 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
         // shortcut: Linux is not as sharp as it can be there, add a switch when someone asks for it.
         (Host::Mac, _) => format!("cocoa,zoom-to-fit=on,zoom-interpolation=on{}{}", if gl { ",gl=es" } else { "" }, if windows { ",retina=on" } else { "" }),
         // These two would cut the power without a question when somebody closes the window. The Mac one asks.
-        (Host::Windows, true) => "sdl,gl=on,window-close=off".into(),
+        // Through ANGLE and Direct3D. The OpenGL of Windows itself needs a good driver, and QEMU crashes without one.
+        (Host::Windows, true) => "sdl,gl=es,window-close=off".into(),
         (Host::Windows, false) => "sdl,window-close=off".into(),
         (Host::Linux, true) => "gtk,gl=on,zoom-to-fit=on,window-close=off".into(),
         (Host::Linux, false) => "gtk,zoom-to-fit=on,window-close=off".to_string(),
