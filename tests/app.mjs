@@ -160,7 +160,7 @@ async function inside(part, arch, port, folder, slow, imported) {
       await state('off')
       done('numbers as names')
 
-      const old = await invoke('create', { wish: { name: 'Old', system: 'own', family: 'linux', arch: 'arm64', cpus: 1, memory: 256, disk: 8, file: imported } })
+      const old = await invoke('create', { wish: { name: 'Old', system: 'own', family: 'linux', arch: (await invoke('about')).arch, cpus: 1, memory: 256, disk: 8, file: imported } })
       const it = async () => (await invoke('machines')).find((m) => m.id === old.id)
       const found = await until('the imported disk starts', async () => {
         const m = await it()

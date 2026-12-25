@@ -141,7 +141,23 @@ pub fn write_whole(path: &Path, bytes: &[u8]) -> Res<()> {
 fn free(path: &Path) -> Option<u64> {
     let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     let path = path.ancestors().find(|p| p.exists())?.canonicalize().ok()?;
-    disks.iter().filter(|d| path.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len()).map(|d| d.available_space())
+    let disk = disks.iter().filter(|d| path.starts_with(d.mount_point())).max_by_key(|d| d.mount_point().as_os_str().len());
+    #[cfg(unix)]
+    {
+        use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+        let device = |p: &Path| fs::metadata(p).ok().map(|m| m.dev());
+        // Hidden and some network drives are not in the list, and then the disk they hang on comes out.
+        // On a Mac the files of the user are on a second part of the disk "/".
+        let same = |mount: &Path| device(mount) == device(&path) || (mount == Path::new("/") && device(Path::new("/System/Volumes/Data")) == device(&path));
+        if !disk.is_some_and(|d| same(d.mount_point())) {
+            let name = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+            let mut answer = std::mem::MaybeUninit::<libc::statfs>::uninit();
+            // Safety: the name ends in a zero, and the answer is only read after a success.
+            let answer = unsafe { (libc::statfs(name.as_ptr(), answer.as_mut_ptr()) == 0).then(|| answer.assume_init()) }?;
+            return Some(answer.f_bavail * answer.f_bsize as u64);
+        }
+    }
+    disk.map(|d| d.available_space())
 }
 
 fn gb(bytes: u64) -> String {
