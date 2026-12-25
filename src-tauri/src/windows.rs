@@ -43,6 +43,8 @@ fn setup(arch: &str, sharp: bool) -> String {
         lines.push(r#"reg add "HKCU\Control Panel\Desktop" /v LogPixels /t REG_DWORD /d 192 /f"#.into());
         lines.push(r#"reg add "HKCU\Control Panel\Desktop" /v Win8DpiScaling /t REG_DWORD /d 1 /f"#.into());
     }
+    // The answers also erase the disk. Without them, starting from the Windows disc later is safe.
+    lines.push(r#"del /f "%~dp0autounattend.xml""#.into());
     lines.push("shutdown /r /t 5".into());
     lines.join("\r\n") + "\r\n"
 }
@@ -77,7 +79,9 @@ mod tests {
         disk.root_dir().open_file("autounattend.xml").unwrap().read_to_string(&mut text).unwrap();
         assert!(text.contains("processorArchitecture=\"arm64\"") && !text.contains("amd64") && !text.contains('{'));
         assert!(text.contains("<UILanguage>nl-NL</UILanguage>") && text.contains("<Name>Ada b</Name>"));
-        assert!(disk.root_dir().open_file("kennel.cmd").is_ok());
+        let mut script = String::new();
+        disk.root_dir().open_file("kennel.cmd").unwrap().read_to_string(&mut script).unwrap();
+        assert!(script.contains(r#"del /f "%~dp0autounattend.xml""#));
     }
 
     #[test]

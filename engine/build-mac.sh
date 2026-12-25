@@ -73,7 +73,7 @@ cp $q/build/qemu-system-aarch64-unsigned "$out/bin/qemu-system-aarch64"
 cp $q/build/qemu-system-x86_64-unsigned "$out/bin/qemu-system-x86_64"
 cp $q/build/qemu-img "$out/bin/"
 cp $q/build/pc-bios/edk2-{aarch64-code,aarch64-vars,x86_64-code}.fd "$out/share/qemu/"
-(cd $q/pc-bios && cp bios-256k.bin kvmvapic.bin linuxboot_dma.bin vgabios-{stdvga,virtio,ramfb}.bin efi-{virtio,e1000e}.rom "$out/share/qemu/")
+(cd $q/pc-bios && cp bios-256k.bin kvmvapic.bin linuxboot_dma.bin vgabios-{stdvga,virtio,ramfb}.bin efi-{virtio,e1000,e1000e}.rom "$out/share/qemu/")
 unzip -qjo $angle '*/libEGL.dylib' '*/libGLESv2.dylib' -d "$out/lib"
 unzip -qjo $angle LICENSES.chromium.html -d "$out/licences"
 

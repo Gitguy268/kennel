@@ -38,6 +38,8 @@ export type Machine = {
 export type Contents = { what: 'disc' | 'disk' | 'ipsw'; arch: Arch | null; legacy: boolean; windows: boolean; label: string }
 export type Snapshot = { id: string; name: string; 'date-sec': number }
 
+export const WHPX_OFF = 'Windows has the part that runs machines at full speed turned off.'
+
 export const WINDOWS: System = {
   id: 'windows',
   name: 'Windows 11',

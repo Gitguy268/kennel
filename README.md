@@ -72,13 +72,34 @@ This part is experimental: I have not been able to test the whole installation, 
 
 ## Tested
 
-TESTED
+On a MacBook Air M4 with macOS 27, version 0.1.0:
+
+| What | Result |
+|---|---|
+| Ubuntu 26.10, installed by hand from the list of systems | UBUNTU |
+| Debian 13.8, installed with Xfce | Works, with OpenGL, sound and network, also after a restart |
+| Fedora 45, started from its disc without installing | Works; `glxgears` ran at 175 to 227 frames a second, against 131 without the graphics card |
+| Windows 11 for Arm | Installed itself in 11 minutes, up to the desktop, with network, sound and a sharp picture |
+| Alpine from my own file | Installed, restarted, shut down, snapshot taken and put back |
+| Alpine for Intel processors, imitated | Starts, about a minute to the login |
+| Quitting Kennel in the middle of a download, twice | The download went on where it was |
+
+On GitHub's computers, at every change: the installers for the three systems are built, and on Linux and Windows the real app creates an Alpine machine and starts it up to the login.
+
+| Not tested | |
+|---|---|
+| A whole installation of macOS | The start, the download link and the settings of the machine are tested |
+| Graphics cards on Windows and Linux computers | GitHub's computers have none |
+| Windows machines on a computer with Windows or Linux | |
+| Copy and paste between the computer and a machine | |
+| The other systems in the list | Their links are checked every week, the systems themselves are not |
 
 ## Limits
 
 - No shared folders, USB devices, bridged network or sharing a machine over the network yet.
 - No Kennel for Macs with Intel processors or for Windows on Arm.
 - No automatic updates. Download the new version yourself.
+- On a Mac with a Retina screen, Linux is drawn at normal sharpness, so that text has a readable size. Windows uses the full sharpness.
 - Copy and paste between your computer and a Linux machine needs the program `spice-vdagent` inside it. Most desktops have it already.
 - 75 of the 370 discs have no strong checksum, because their makers publish none. Kennel says so before you create the machine.
 

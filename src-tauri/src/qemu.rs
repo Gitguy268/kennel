@@ -44,7 +44,7 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
     if let Some(share) = paths.share {
         add("-L", share.to_string_lossy().into());
     }
-    add("-name", m.name.replace(',', ",,"));
+    add("-name", format!("guest={}", m.name.replace(',', ",,")));
     add("-uuid", format!("{}-0000-4000-8000-{:012}", m.id, 0));
     // A start-up file or default devices of the system must not change the machine.
     // Installers would talk to the serial port that the table (SPCR) of an Arm machine names, and the window stays black.
@@ -75,9 +75,10 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
     // The disk goes first: once a system is on it, the disc is no longer needed to start.
     add("-drive", format!("if=none,id=disk,format=qcow2,discard=unmap,detect-zeroes=unmap,file={}", file(&paths.folder.join("disk.qcow2"))));
     add("-device", match m.family {
+        // Old systems know this one, and systems that were installed in another program.
+        _ if !arm && (m.legacy || m.sata) => "ide-hd,bus=ide.0,drive=disk,bootindex=0".into(),
         // Windows knows NVMe by itself, so its setup needs no extra driver.
         Family::Windows => "nvme,serial=kennel,drive=disk,bootindex=0".into(),
-        _ if m.legacy => "ide-hd,drive=disk,bootindex=0".into(),
         _ => "virtio-blk-pci,drive=disk,bootindex=0".to_string(),
     });
     add("-device", "qemu-xhci,id=usb".into());
@@ -92,7 +93,7 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
             add("-device", "usb-storage,bus=usb.0,drive=disc,bootindex=1".into());
         } else {
             add("-drive", format!("if=none,id=disc,media=cdrom,readonly=on,format=raw,file={}", file(disc)));
-            add("-device", if arm { "usb-storage,bus=usb.0,drive=disc,bootindex=1".into() } else { "ide-cd,drive=disc,bootindex=1".to_string() });
+            add("-device", if arm { "usb-storage,bus=usb.0,drive=disc,bootindex=1".into() } else { "ide-cd,bus=ide.1,drive=disc,bootindex=1".to_string() });
         }
     }
     if windows {
@@ -107,7 +108,8 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
         }
     }
 
-    add("-netdev", "user,id=net".into());
+    // Only IPv4: QEMU offers IPv6 also when this computer has none, and that makes Firefox in Ubuntu 26.10 crash.
+    add("-netdev", "user,id=net,ipv6=off".into());
     add("-device", format!("{},netdev=net,mac=52:54:00:{}:{}:{}", if m.legacy { "e1000" } else { "virtio-net-pci" }, &m.id[..2], &m.id[2..4], &m.id[4..6]));
     add("-device", "virtio-rng-pci".into());
     let sound = match host {
@@ -144,10 +146,11 @@ pub fn arguments(m: &Machine, host: Host, native: &str, firmware: Option<&Firmwa
         // is told the scale in windows.rs.
         // shortcut: Linux is not as sharp as it can be there, add a switch when someone asks for it.
         (Host::Mac, _) => format!("cocoa,zoom-to-fit=on,zoom-interpolation=on{}{}", if gl { ",gl=es" } else { "" }, if windows { ",retina=on" } else { "" }),
-        (Host::Windows, true) => "sdl,gl=on".into(),
-        (Host::Windows, false) => "sdl".into(),
-        (Host::Linux, true) => "gtk,gl=on,zoom-to-fit=on".into(),
-        (Host::Linux, false) => "gtk,zoom-to-fit=on".to_string(),
+        // These two would cut the power without a question when somebody closes the window. The Mac one asks.
+        (Host::Windows, true) => "sdl,gl=on,window-close=off".into(),
+        (Host::Windows, false) => "sdl,window-close=off".into(),
+        (Host::Linux, true) => "gtk,gl=on,zoom-to-fit=on,window-close=off".into(),
+        (Host::Linux, false) => "gtk,zoom-to-fit=on,window-close=off".to_string(),
     });
     add("-qmp", format!("unix:{},server=on,wait=off", file(paths.socket)));
     a.extend(["-nodefaults".into(), "-no-user-config".into()]);
@@ -190,13 +193,13 @@ mod tests {
     #[test]
     fn odd_names_and_folders_stay_one_value() {
         let l = line(|m| (m.name, m.disc) = ("a,b".into(), Some(PathBuf::from("/x,y/z.iso"))), Host::Mac, "arm64");
-        assert!(l.contains("-name a,,b ") && l.contains("file=/x,,y/z.iso"));
+        assert!(l.contains("-name guest=a,,b ") && l.contains("file=/x,,y/z.iso"));
     }
 
     #[test]
     fn old_systems_get_old_hardware() {
         let l = line(|m| (m.legacy, m.arch) = (true, "x64".into()), Host::Linux, "x64");
-        assert!(l.contains("ide-hd") && l.contains("e1000") && l.contains("VGA") && !l.contains("pflash"));
+        assert!(l.contains("ide-hd,bus=ide.0") && l.contains("e1000") && l.contains("VGA") && !l.contains("pflash"));
     }
 
     #[test]

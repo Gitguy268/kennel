@@ -72,12 +72,13 @@ pub fn start(m: &Machine, folder: &Path, socket: &Path) -> Res<()> {
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| e.to_string())?;
+    qmp::remember(socket, child.id())?;
     let end = Instant::now() + Duration::from_secs(60);
     while Instant::now() < end {
         if child.try_wait().map_err(|e| e.to_string())?.is_some() {
             return Err(std::fs::read_to_string(folder.join("log.txt")).unwrap_or_default().trim().to_string());
         }
-        if qmp::alive(socket) {
+        if qmp::ask(socket, "query-status", serde_json::json!({})).is_ok() {
             std::thread::spawn(move || child.wait());
             return Ok(());
         }

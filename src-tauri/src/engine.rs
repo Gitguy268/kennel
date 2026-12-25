@@ -8,6 +8,8 @@ use crate::download::quiet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+#[cfg(not(target_os = "linux"))]
+use std::sync::{Mutex, atomic::Ordering};
 
 /// Where this system's engine comes from. The checksum pins the exact file.
 #[cfg(target_os = "macos")]
@@ -114,6 +116,19 @@ pub fn ensure(data: &Path, cancel: &AtomicBool, progress: impl FnMut(Option<u64>
     }
     #[cfg(not(target_os = "linux"))]
     {
+        // Two new machines can want it at the same time.
+        static TURN: Mutex<()> = Mutex::new(());
+        let _turn = loop {
+            match TURN.try_lock() {
+                Ok(turn) => break turn,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(_) if cancel.load(Ordering::Relaxed) => return Err(crate::download::CANCELLED.into()),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(200)),
+            }
+        };
+        if let Some(engine) = find(data) {
+            return Ok(engine);
+        }
         let (file, sum) = BUILD;
         let packed = data.join(file);
         fetch(&format!("https://github.com/Gitguy268/kennel/releases/download/{RELEASE}/{file}"), Some(sum.trim()), &packed, cancel, progress)?;

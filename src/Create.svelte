@@ -40,7 +40,10 @@
 
   onMount(() => {
     const heard = listen<string>('windows-disc', (e) => fromMicrosoft && create(e.payload))
-    return () => void heard.then((stop) => stop())
+    return () => {
+      heard.then((stop) => stop())
+      if (waiting) act('close_windows_page')
+    }
   })
 </script>
 

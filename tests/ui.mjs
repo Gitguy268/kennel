@@ -96,6 +96,24 @@ const tests = {
     await page.getByText('Restart the computer').waitFor()
     assert.equal((await said(page, 'enable_whpx')).length, 1)
   },
+  async 'the same after making a machine'({ open }) {
+    const page = await open({ set: { machines: [machine({ state: 'setup', job: { step: 'Starting', done: 0, total: 0, error: 'WHPX_OFF' } })] } })
+    await button(page, 'Turn it on').click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Turn it on' }).click()
+    await page.getByText('Restart the computer').waitFor()
+  },
+  async 'a dropped file starts the page over, and leaving it closes the page of Microsoft'({ open }) {
+    const page = await open({ set: { chosen: '/discs/debian.iso', contents: { label: 'DEBIAN' } } })
+    await button(page, 'Windows 11').click()
+    await button(page, 'Get it from Microsoft').click()
+    await button(page, 'Open the page again').waitFor()
+    await button(page, 'Use an .iso I have').click()
+    await page.getByRole('heading', { name: 'DEBIAN' }).waitFor()
+    await button(page, 'Create').click()
+    await page.getByRole('heading', { name: 'Your machines' }).waitFor()
+    assert.equal((await said(page, 'create'))[0].wish.name, 'DEBIAN')
+    assert.equal((await said(page, 'close_windows_page')).length, 1)
+  },
   async 'a failed setup can be tried again or deleted'({ open }) {
     const page = await open({ set: { machines: [machine({ state: 'setup', job: { step: 'Downloading', done: 0, total: 0, error: 'No internet.' } }), machine({ id: '00000002', name: 'B' })] } })
     await page.getByText('No internet.').waitFor()

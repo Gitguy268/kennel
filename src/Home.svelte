@@ -1,12 +1,13 @@
 <script lang="ts">
   import Mark from './Mark.svelte'
   import Screen from './Screen.svelte'
-  import { bytes, type Machine, type System } from './logic'
-  let { machines, systems, act, ask, pick, edit }: {
+  import { bytes, WHPX_OFF, type Machine, type System } from './logic'
+  let { machines, systems, act, ask, fail, pick, edit }: {
     machines: Machine[]
     systems: System[]
     act: (c: string, a?: Record<string, unknown>) => Promise<boolean>
     ask: (text: string, yes?: string, act?: () => void) => void
+    fail: (e: unknown) => void
     pick: () => void
     edit: (id: string) => void
   } = $props()
@@ -42,7 +43,10 @@
       <div class="room">
         {#if m.state === 'setup'}
           <div class="setup">
-            {#if m.job?.error}
+            {#if m.job?.error === 'WHPX_OFF'}
+              <p class="error">{WHPX_OFF}</p>
+              <button class="button" onclick={() => fail('WHPX_OFF')}>Turn it on</button>
+            {:else if m.job?.error}
               <p class="error" title={m.job.error}>{m.job.error}</p>
             {:else if m.job}
               <p>{m.job.step}</p>

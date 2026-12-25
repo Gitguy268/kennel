@@ -8,7 +8,7 @@
   import Home from './Home.svelte'
   import Pick from './Pick.svelte'
   import Settings from './Settings.svelte'
-  import { everything, fileTitle, MACOS, WINDOWS, type About, type Contents, type Machine, type System } from './logic'
+  import { everything, fileTitle, MACOS, WHPX_OFF, WINDOWS, type About, type Contents, type Machine, type System } from './logic'
 
   type Screen = { name: 'home' } | { name: 'pick' } | { name: 'settings' } | { name: 'create'; system: System; file?: string } | { name: 'edit'; id: string }
   let about = $state<About>()
@@ -30,7 +30,7 @@
   function fail(e: unknown) {
     const text = String(e)
     if (text !== 'WHPX_OFF') return void ask(text)
-    ask('Windows has the part that runs machines at full speed turned off. Kennel can turn it on. Windows asks for your permission, and you need to restart the computer once.', 'Turn it on', () =>
+    ask(WHPX_OFF + ' Kennel can turn it on. Windows asks for your permission, and you need to restart the computer once.', 'Turn it on', () =>
       invoke('enable_whpx').then(() => ask('Restart the computer, then start the machine again.'), fail),
     )
   }
@@ -59,7 +59,7 @@
   }
 
   async function ownFile(path?: string | null) {
-    path ??= await open({ filters: [{ name: 'Discs and disks', extensions: ['iso', 'img', 'ipsw', 'qcow2', 'vmdk', 'vdi', 'vhd', 'vhdx', 'raw'] }, { name: 'All files', extensions: ['*'] }] })
+    path ??= await open({ filters: [{ name: 'Discs and disks', extensions: ['iso', 'img', 'ipsw', 'qcow2', 'vmdk', 'vdi', 'vhd', 'vhdx'] }, { name: 'All files', extensions: ['*'] }] })
     if (!path) return
     try {
       const c = await invoke<Contents>('inspect', { file: path })
@@ -114,13 +114,15 @@
     {#if !about}
       <!-- Only for the blink before the first answer. -->
     {:else if screen.name === 'home'}
-      <Home {machines} {systems} {act} {ask} pick={() => (screen = { name: 'pick' })} edit={(id) => (screen = { name: 'edit', id })} />
+      <Home {machines} {systems} {act} {ask} {fail} pick={() => (screen = { name: 'pick' })} edit={(id) => (screen = { name: 'edit', id })} />
     {:else if screen.name === 'pick'}
       <Pick {about} {systems} own={() => ownFile()} pick={(system) => (screen = { name: 'create', system })} />
     {:else if screen.name === 'settings'}
       <Settings {about} {act} moved={(folder) => (about!.folder = folder)} />
     {:else if screen.name === 'create'}
-      <Create {about} {machines} system={screen.system} file={screen.file} {act} own={() => ownFile()} done={() => (screen = { name: 'home' })} />
+      {#key screen}
+        <Create {about} {machines} system={screen.system} file={screen.file} {act} own={() => ownFile()} done={() => (screen = { name: 'home' })} />
+      {/key}
     {:else if screen.name === 'edit'}
       {const id = $derived(screen.id)}
       {const machine = $derived(machines.find((m) => m.id === id))}

@@ -50,6 +50,9 @@ pub struct Machine {
     pub clipboard: bool,
     #[serde(default)]
     pub legacy: bool,
+    /// The disk comes from another program, so its system may only know an ordinary SATA disk.
+    #[serde(default)]
+    pub sata: bool,
     /// Name of the account that Windows or macOS gets.
     #[serde(default)]
     pub user: String,
@@ -66,6 +69,9 @@ pub struct Todo {
     pub size: u64,
     /// A disk of another program to copy.
     pub import: Option<PathBuf>,
+    /// Only the first start is left. It can fail, and then nothing else has to happen again.
+    #[serde(default)]
+    pub ready: bool,
 }
 
 #[cfg(test)]
@@ -73,7 +79,7 @@ impl Machine {
     pub fn example() -> Machine {
         Machine {
             id: "0a1b2c3d".into(), name: "Test".into(), system: "own".into(), family: Family::Linux, arch: "arm64".into(), cpus: 2, memory: 2048, disk: 64,
-            disc: None, drivers: None, gpu: true, vulkan: false, clipboard: true, legacy: false, user: String::new(), todo: None,
+            disc: None, drivers: None, gpu: true, vulkan: false, clipboard: true, legacy: false, sata: false, user: String::new(), todo: None,
         }
     }
 }
@@ -104,9 +110,6 @@ pub struct Kennel {
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Settings {
     pub folder: PathBuf,
-    /// OpenGL failed on this computer before.
-    #[serde(default)]
-    pub no_gl: bool,
 }
 
 #[derive(Serialize)]
@@ -221,7 +224,7 @@ impl Kennel {
 
     pub fn settings(&self) -> Settings {
         let saved = fs::read(self.data.join("settings.json")).ok().and_then(|t| serde_json::from_slice(&t).ok());
-        saved.unwrap_or_else(|| Settings { folder: self.run.with_file_name("Kennel"), no_gl: false })
+        saved.unwrap_or_else(|| Settings { folder: self.run.with_file_name("Kennel") })
     }
 
     pub fn save_settings(&self, s: &Settings) -> Res<()> {
@@ -275,6 +278,15 @@ impl Kennel {
         Ok(hold)
     }
 
+    /// An error while something goes on that would lose its way in another machine folder.
+    pub fn idle(&self) -> Res<()> {
+        let working = lock(&self.jobs).values().any(|j| j.error.is_none()) || !lock(&self.busy).is_empty();
+        if working || self.list().iter().any(|s| s.state == "running") {
+            return Err("Shut your machines down and let new ones finish. After that you can choose another folder.".into());
+        }
+        Ok(())
+    }
+
     pub fn list(&self) -> Vec<Shown> {
         let mut found: Vec<(std::time::SystemTime, Shown)> = fs::read_dir(self.settings().folder)
             .into_iter()
@@ -302,7 +314,7 @@ impl Kennel {
         let name = sane(&w.name, w.cpus, w.memory, w.disk)?;
         let mut m = Machine {
             id: String::new(), name, system: w.system.clone(), family: w.family, arch: w.arch, cpus: w.cpus, memory: w.memory, disk: w.disk,
-            disc: None, drivers: None, gpu: true, vulkan: false, clipboard: true, legacy: false, user: w.user, todo: None,
+            disc: None, drivers: None, gpu: true, vulkan: false, clipboard: true, legacy: false, sata: false, user: w.user, todo: None,
         };
         let mut todo = Todo::default();
         let mut need = 8 * GB;
@@ -396,8 +408,22 @@ impl Kennel {
     }
 
     fn prepare_steps(&self, id: &str, cancel: &AtomicBool) -> Res<()> {
+        let m = self.get(id)?;
+        if let Some(todo) = m.todo.clone()
+            && !todo.ready
+        {
+            self.make_ready(m, todo, cancel)?;
+        }
+        self.step(id, "Starting", 0, 0);
+        self.start(id)?;
         let mut m = self.get(id)?;
-        let Some(todo) = m.todo.clone() else { return self.start(id) };
+        m.todo = None;
+        self.save(&m)
+    }
+
+    fn make_ready(&self, mut m: Machine, todo: Todo, cancel: &AtomicBool) -> Res<()> {
+        let id = &m.id.clone();
+        let ready = Some(Todo { ready: true, ..Todo::default() });
         let folder = self.folder(id)?;
         let download = |step: &str, url: &str, hash: Option<&str>, size: u64, target: &Path| {
             self.step(id, step, 0, size);
@@ -410,10 +436,8 @@ impl Kennel {
             mac_guest::prepare(&mut m, &folder, &self.downloads(), |m| self.save(m), cancel, |step, done, total| self.step(id, step, done, total))?;
             // The restore image is of no more use, and it is large.
             m.disc = None;
-            m.todo = None;
-            self.save(&m)?;
-            self.step(id, "Starting", 0, 0);
-            return self.start(id);
+            m.todo = ready;
+            return self.save(&m);
         }
         let engine = engine::ensure(&self.data, cancel, |done| self.step(id, "Getting the engine, only this once", done.unwrap_or(0), 0))?;
         if let (Some(url), None) = (&todo.url, &m.disc) {
@@ -429,20 +453,16 @@ impl Kennel {
             m.disc = Some(target);
             self.save(&m)?;
         }
-        if m.family == Family::Windows {
-            let (url, hash) = windows::DRIVERS;
-            let target = self.downloads().join(url.rsplit('/').next().unwrap());
-            download("Downloading drivers for Windows", url, Some(hash), 877373440, &target)?;
-            m.drivers = Some(target);
-            let language = m.disc.as_deref().and_then(|d| disc::inspect(d).ok()).and_then(|d| d.language).unwrap_or_default();
-            windows::write_disk(&folder.join("answers.img"), &m.arch, &language, &m.user, self.sharp)?;
-        }
         let disk = folder.join("disk.qcow2");
         if !disk.exists() {
             let temp = folder.join("disk.part");
             let _ = fs::remove_file(&temp);
             let mut tool = quiet(engine.program("qemu-img"));
             if let Some(import) = &todo.import {
+                // It could be made to point at any other file of the user.
+                if image_info(&engine, import)?.get("backing-filename").is_some() {
+                    return Err("This disk is only a part and needs another file. Join them in the program it comes from, then try again.".into());
+                }
                 self.step(id, "Copying the disk", 0, 0);
                 tool.args(["convert", "-O", "qcow2"]).arg(import).arg(&temp);
             } else {
@@ -450,14 +470,34 @@ impl Kennel {
             }
             run(tool, cancel)?;
             fs::rename(&temp, &disk).map_err(|e| e.to_string())?;
-            if todo.import.is_some() {
-                m.disk = (image_info(&engine, &disk)?["virtual-size"].as_u64().unwrap_or(0).div_ceil(GB)) as u32;
+        }
+        if todo.import.is_some() {
+            m.disk = image_info(&engine, &disk)?["virtual-size"].as_u64().unwrap_or(0).div_ceil(GB) as u32;
+            let needs = disc::needs(|sector, len| read_disk(&engine, &disk, &folder.join("look"), sector, len))?;
+            if let Some(arch) = needs.arch {
+                if arch == "arm64" && ARCH != "arm64" {
+                    return Err("This disk holds a system for Arm processors, and this computer has an Intel or AMD one.".into());
+                }
+                m.arch = arch.into();
+            }
+            (m.legacy, m.sata) = (needs.legacy, true);
+            if needs.windows {
+                m.family = Family::Windows;
             }
         }
-        m.todo = None;
-        self.save(&m)?;
-        self.step(id, "Starting", 0, 0);
-        self.start(id)
+        if m.family == Family::Windows {
+            let (url, hash) = windows::DRIVERS;
+            let target = self.downloads().join(url.rsplit('/').next().unwrap());
+            download("Downloading drivers for Windows", url, Some(hash), 877373440, &target)?;
+            m.drivers = Some(target);
+            let language = m.disc.as_deref().and_then(|d| disc::inspect(d).ok()).and_then(|d| d.language).unwrap_or_default();
+            // The answers erase the disk, so they never go to a Windows that is already there.
+            if todo.import.is_none() {
+                windows::write_disk(&folder.join("answers.img"), &m.arch, &language, &m.user, self.sharp)?;
+            }
+        }
+        m.todo = ready;
+        self.save(&m)
     }
 
     pub fn cancel(&self, id: &str) {
@@ -474,11 +514,9 @@ impl Kennel {
         if m.family == Family::Macos {
             return mac_guest::start(&m, &folder, &socket);
         }
-        if m.disc.as_ref().is_some_and(|d| !d.exists()) {
-            // Someone cleaned up the disc. An installed system starts fine without it.
-            m.disc = None;
-            self.save(&m)?;
-        }
+        // Someone cleaned up a disc. An installed system starts fine without it.
+        let there = |d: &PathBuf| d.exists();
+        (m.disc, m.drivers) = (m.disc.filter(there), m.drivers.filter(there));
         let engine = engine::find(&self.data).ok_or_else(|| format!("The engine is missing. {}", if HOST == Host::Linux { engine::install_hint() } else { "Make a new machine to get it back.".into() }))?;
         let firmware = if m.legacy { None } else { Some(engine.firmware(&m.arch)?) };
         let vars = folder.join("firmware.qcow2");
@@ -496,8 +534,7 @@ impl Kennel {
         let empty = fs::metadata(folder.join("disk.qcow2")).is_ok_and(|d| d.len() < 50 << 20);
         let share = engine.share();
         let paths = qemu::Paths { folder: &folder, socket: &socket, share: share.as_deref() };
-        let mut settings = self.settings();
-        let mut gl = !settings.no_gl;
+        let (mut gl, mut no_opengl) = (true, false);
         let mut sound = true;
         loop {
             let _ = fs::remove_file(&socket);
@@ -514,13 +551,17 @@ impl Kennel {
                 Err(e) if sound && ["audio", "dsound", "pulse"].iter().any(|w| e.to_lowercase().contains(w)) => sound = false,
                 // A graphics driver that can't do OpenGL is the usual reason; a plain picture always works.
                 Err(e) if gl && arguments.iter().any(|a| a.contains("gl=")) && graphics(&e) => {
-                    gl = false;
-                    settings.no_gl = true;
-                    self.save_settings(&settings)?;
+                    // Without a word from the engine it can be bad luck, so the next start tries again.
+                    (gl, no_opengl) = (false, !e.starts_with(SILENT));
                 }
                 Err(e) => return Err(explain(&e)),
             }
         }
+        if no_opengl {
+            // Shows in the settings of the machine, where the user can turn it on again.
+            m.gpu = false;
+        }
+        self.save(&m)?;
         if m.family == Family::Windows && empty && m.disc.is_some() {
             let socket = socket.clone();
             std::thread::spawn(move || {
@@ -532,8 +573,9 @@ impl Kennel {
                 for _ in 0..240 {
                     std::thread::sleep(Duration::from_millis(500));
                     match qmp::ask(&socket, "query-blockstats", json!({})) {
-                        Ok(s) if !begun(&s) => {}
-                        _ => break,
+                        Ok(s) if begun(&s) => break,
+                        Err(_) if !qmp::alive(&socket) => break,
+                        _ => {}
                     }
                     let _ = qmp::ask(&socket, "send-key", json!({ "keys": [{ "type": "qcode", "data": "ret" }] }));
                 }
@@ -604,8 +646,9 @@ impl Kennel {
         }
         let _hold = self.hold_stopped(id)?;
         let folder = self.folder(id)?;
-        trash::delete(&folder).map_err(|e| format!("The machine could not go to the bin: {e}. You can delete this folder yourself: {}", folder.display()))?;
+        to_bin(vec![folder.clone()]).map_err(|e| format!("The machine could not go to the bin: {e}. You can delete this folder yourself: {}", folder.display()))?;
         let _ = fs::remove_file(self.socket(id));
+        let _ = fs::remove_file(self.socket(id).with_extension("pid"));
         let _ = fs::remove_file(self.run.join(format!("{id}.png")));
         lock(&self.jobs).remove(id);
         Ok(())
@@ -625,12 +668,12 @@ impl Kennel {
 
     pub fn clear_downloads(&self) -> Res<()> {
         let (files, _) = self.leftovers();
-        if files.is_empty() { Ok(()) } else { trash::delete_all(files).map_err(|e| e.to_string()) }
+        if files.is_empty() { Ok(()) } else { to_bin(files) }
     }
 
     /// The snapshots of a machine, or a change to them: take, restore or delete one.
     pub fn snapshot(&self, id: &str, action: &str, name: &str) -> Res<serde_json::Value> {
-        let m = self.get(id)?;
+        let mut m = self.get(id)?;
         if m.family == Family::Macos {
             return Err("Snapshots are not there yet for macOS machines.".into());
         }
@@ -649,15 +692,22 @@ impl Kennel {
             if name.is_empty() {
                 return Err("Give the snapshot a name.".into());
             }
-            let known = image_info(&engine, &disk)?;
-            let exists = known["snapshots"].as_array().is_some_and(|s| s.iter().any(|s| s["name"] == name.as_str()));
+            // QEMU takes a name such as "1" for a number, and the numbers of the two files can differ.
+            let number = |file: &Path| -> Res<Option<String>> {
+                let known = image_info(&engine, file)?["snapshots"].take();
+                Ok(known.as_array().into_iter().flatten().find(|s| s["name"] == name.as_str()).and_then(|s| s["id"].as_str().map(String::from)))
+            };
+            let exists = number(&disk)?.is_some();
             if exists == (action == "take") {
                 return Err(if exists { "There is already a snapshot with this name." } else { "This snapshot is gone." }.into());
             }
             for file in [&folder.join("firmware.qcow2"), &disk] {
                 if file.exists() {
+                    // Only going back takes the number; deleting looks for the name.
+                    let which = if action == "restore" { number(file)? } else { Some(name.clone()) };
+                    let Some(which) = which else { continue };
                     let mut tool = quiet(engine.program("qemu-img"));
-                    tool.args(["snapshot", "-q", flag, &name]).arg(file);
+                    tool.args(["snapshot", "-q", flag, &which]).arg(file);
                     let done = run(tool, &AtomicBool::new(false));
                     // The firmware file can be younger than a snapshot of the disk; only the disk counts.
                     if file == &disk {
@@ -666,7 +716,13 @@ impl Kennel {
                 }
             }
         }
-        Ok(image_info(&engine, &disk)?["snapshots"].take())
+        let mut info = image_info(&engine, &disk)?;
+        if action == "restore" {
+            // The disk may have been smaller then.
+            m.disk = info["virtual-size"].as_u64().unwrap_or(0).div_ceil(GB) as u32;
+            self.save(&m)?;
+        }
+        Ok(info["snapshots"].take())
     }
 }
 
@@ -689,6 +745,30 @@ fn image_info(engine: &Engine, disk: &Path) -> Res<serde_json::Value> {
     serde_json::from_slice(&out.stdout).map_err(|_| String::from_utf8_lossy(&out.stderr).trim().to_string())
 }
 
+/// Some bytes of a disk, by way of a small file next to it.
+fn read_disk(engine: &Engine, disk: &Path, temp: &Path, sector: u64, len: usize) -> Res<Vec<u8>> {
+    let mut tool = quiet(engine.program("qemu-img"));
+    tool.args(["dd", "-f", "qcow2", "-O", "raw", "bs=512", &format!("skip={sector}"), &format!("count={}", sector + len as u64 / 512)]);
+    let (mut from, mut to) = (std::ffi::OsString::from("if="), std::ffi::OsString::from("of="));
+    from.push(disk);
+    to.push(temp);
+    run({ tool.arg(from).arg(to); tool }, &AtomicBool::new(false))?;
+    let bytes = fs::read(temp).map_err(|e| e.to_string());
+    let _ = fs::remove_file(temp);
+    bytes
+}
+
+fn to_bin(files: Vec<PathBuf>) -> Res<()> {
+    #[allow(unused_mut)]
+    let mut bin = trash::TrashContext::default();
+    // The other way asks Finder, and macOS asks the user whether Kennel may do that.
+    #[cfg(target_os = "macos")]
+    trash::macos::TrashContextExtMacos::set_delete_method(&mut bin, trash::macos::DeleteMethod::NsFileManager);
+    bin.delete_all(files).map_err(|e| e.to_string())
+}
+
+const SILENT: &str = "The engine stopped right away";
+
 /// Starts QEMU as a program of its own that stays when Kennel closes, and waits until it answers.
 fn launch(engine: &Engine, m: &Machine, folder: &Path, socket: &Path, arguments: &[String]) -> Res<()> {
     let log = folder.join("log.txt");
@@ -701,13 +781,14 @@ fn launch(engine: &Engine, m: &Machine, folder: &Path, socket: &Path, arguments:
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| format!("The engine could not be started: {e}"))?;
+    qmp::remember(socket, child.id())?;
     let end = Instant::now() + Duration::from_secs(30);
     loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
             let said = fs::read_to_string(&log).unwrap_or_default();
-            return Err(if said.trim().is_empty() { format!("The engine stopped right away ({status}).") } else { said.trim().to_string() });
+            return Err(if said.trim().is_empty() { format!("{SILENT} ({status}).") } else { said.trim().to_string() });
         }
-        if qmp::alive(socket) && qmp::ask(socket, "query-status", json!({})).is_ok() {
+        if qmp::ask(socket, "query-status", json!({})).is_ok() {
             // Collects the exit code later, so no dead process stays in the list.
             std::thread::spawn(move || child.wait());
             return Ok(());
@@ -723,7 +804,7 @@ fn launch(engine: &Engine, m: &Machine, folder: &Path, socket: &Path, arguments:
 
 fn graphics(error: &str) -> bool {
     let e = error.to_lowercase();
-    ["opengl", "egl", "gl ", "gl=", "virgl", "display", "glx"].iter().any(|w| e.contains(w)) || e.starts_with("the engine stopped right away")
+    ["opengl", "egl", "gl ", "gl=", "virgl", "glx"].iter().any(|w| e.contains(w)) || error.starts_with(SILENT)
 }
 
 /// Says in plain words what to do about the errors people really meet.
@@ -780,7 +861,8 @@ mod tests {
     fn a_running_machine_is_seen_and_left_alone() {
         let (_home, k) = kennel();
         let m = put(&k, |_| {});
-        let _server = std::os::unix::net::UnixListener::bind(k.socket(&m.id)).unwrap();
+        qmp::remember(&k.socket(&m.id), std::process::id()).unwrap();
+        assert!(k.idle().is_err());
         assert_eq!(k.list()[0].state, "running");
         assert!(k.delete(&m.id).unwrap_err().contains("Shut the machine down"));
         assert!(k.start(&m.id).unwrap_err().contains("Shut the machine down"));

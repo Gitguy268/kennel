@@ -7,8 +7,8 @@
  * without hardware virtualization.
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn } from 'node:child_process'
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -31,7 +31,7 @@ await new Promise((r) => server.listen(0, '0.0.0.0', r))
 const port = server.address().port
 
 /** Runs inside the window. `part` is 1 before and 2 after Kennel was closed. */
-async function inside(part, arch, port, folder, slow) {
+async function inside(part, arch, port, folder, slow, imported) {
   const invoke = window.__TAURI_INTERNALS__.invoke
   const steps = {}
   const errors = []
@@ -141,6 +141,38 @@ async function inside(part, arch, port, folder, slow) {
       await invoke('power', { id, what: 'off' })
       await state('off')
       done('start again')
+
+      const { name, cpus, memory, disk, disc, gpu, vulkan, clipboard } = await only()
+      const change = (c) => invoke('change', { id, change: { name, cpus, memory, disk, disc, gpu, vulkan, clipboard, ...c } })
+      const snap = (action, name) => invoke('snapshot', { id, action, name })
+      // QEMU could take these names for the numbers of the snapshots, and the disk grows in between.
+      await snap('delete', 'Fresh')
+      await snap('take', '2')
+      await change({ name: 'A=1, b', disk: disk + 6 })
+      await snap('take', '1')
+      await snap('restore', '2')
+      ok('the disk did not get its old size back', (await only()).disk === disk)
+      await snap('restore', '1')
+      ok('the wrong snapshot came back', (await only()).disk === disk + 6)
+      await invoke('start', { id })
+      ok('moved the folder under a running machine', String(await invoke('set_folder', { folder }).catch((e) => e)).includes('Shut your machines down'))
+      await invoke('power', { id, what: 'off' })
+      await state('off')
+      done('numbers as names')
+
+      const old = await invoke('create', { wish: { name: 'Old', system: 'own', family: 'linux', arch: 'arm64', cpus: 1, memory: 256, disk: 8, file: imported } })
+      const it = async () => (await invoke('machines')).find((m) => m.id === old.id)
+      const found = await until('the imported disk starts', async () => {
+        const m = await it()
+        if (m.job?.error) throw new Error(m.job.error)
+        return m.state === 'running' && !m.job && m
+      })
+      ok('not seen as an old Intel disk: ' + JSON.stringify(found), found.legacy && found.arch === 'x64' && found.disk === 1)
+      await invoke('power', { id: old.id, what: 'off' })
+      await until('it is off', async () => (await it()).state === 'off')
+      await invoke('delete', { id: old.id })
+      ok('still there', !(await it()))
+      done('an imported disk')
     }
     if (errors.length) throw new Error(errors.join('\n'))
     await invoke('e2e_done', { result: JSON.stringify({ ok: true, steps }) })
@@ -149,10 +181,23 @@ async function inside(part, arch, port, folder, slow) {
   }
 }
 
+/** A disk of an old Intel system, with the kind of name cloud images have. */
+const cloud = join(temp, 'cloud.img')
+function makeCloud() {
+  const raw = Buffer.alloc(2 << 20)
+  raw.set([0x80, 0, 0, 0, 0x83], 446)
+  raw.set([0x55, 0xaa], 510)
+  writeFileSync(join(temp, 'raw'), raw)
+  // The engine that Kennel fetched in part 1, or the one of the system.
+  const [tool = 'qemu-img'] = [process.env.KENNEL_ENGINE, home].filter(Boolean).flatMap((d) => globSync('**/qemu-img{,.exe}', { cwd: d }).map((f) => join(d, f)))
+  execFileSync(tool, ['convert', '-f', 'raw', '-O', 'qcow2', join(temp, 'raw'), cloud])
+  return true
+}
+
 async function run(part) {
   const out = join(temp, `result-${part}.json`)
   const script = join(temp, `script-${part}.js`)
-  writeFileSync(script, `(${inside})(${[part, arch, port, join(temp, 'Machines'), slow].map((v) => JSON.stringify(v)).join(', ')})`)
+  writeFileSync(script, `(${inside})(${[part, arch, port, join(temp, 'Machines'), slow, cloud].map((v) => JSON.stringify(v)).join(', ')})`)
   // Its own home folder, so the test never touches real machines.
   const env = { ...process.env, KENNEL_E2E_SCRIPT: script, KENNEL_E2E_OUT: out, HOME: home, CFFIXED_USER_HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData/Roaming'), LOCALAPPDATA: join(home, 'AppData/Local') }
   for (const k of ['XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_CACHE_HOME']) delete env[k]
@@ -166,7 +211,7 @@ async function run(part) {
   return result.ok
 }
 
-const ok = (await run(1)) && (await run(2))
+const ok = (await run(1)) && makeCloud() && (await run(2))
 server.close()
 if (!ok) {
   console.log('Files stay in', temp)

@@ -113,10 +113,11 @@ async fn clear_downloads(k: K<'_>) -> Res<()> {
 
 #[tauri::command]
 async fn set_folder(k: K<'_>, folder: PathBuf) -> Res<()> {
+    k.idle()?;
     let test = folder.join(".kennel-test");
     std::fs::create_dir_all(&folder).and_then(|_| std::fs::write(&test, "")).map_err(|e| format!("Kennel can't write to that folder: {e}"))?;
     let _ = std::fs::remove_file(test);
-    k.save_settings(&Settings { folder, ..k.settings() })
+    k.save_settings(&Settings { folder })
 }
 
 /// Shows Microsoft's download page. When the user presses its download button, Kennel takes over the
@@ -146,12 +147,22 @@ async fn windows_page(app: AppHandle, arch: String) -> Res<()> {
         .map_err(|e| e.to_string())
 }
 
+/// Its link would come to nothing once the user left the page that waits for it.
+#[tauri::command]
+async fn close_windows_page(app: AppHandle) -> Res<()> {
+    app.get_webview_window("microsoft").map_or(Ok(()), |w| w.close()).map_err(|e| e.to_string())
+}
+
 /// Turns on the part of Windows that runs machines at full speed. Windows asks for permission itself.
 #[tauri::command]
 async fn enable_whpx() -> Res<()> {
-    let script = "Start-Process dism.exe -Verb RunAs -Wait -ArgumentList '/online','/enable-feature','/featurename:HypervisorPlatform','/all','/norestart'";
+    let script = "$ErrorActionPreference = 'Stop'; $p = Start-Process dism.exe -Verb RunAs -Wait -PassThru -ArgumentList '/online','/enable-feature','/featurename:HypervisorPlatform','/all','/norestart'; exit $p.ExitCode";
     let done = download::quiet("powershell").args(["-NoProfile", "-Command", script]).output().map_err(|e| e.to_string())?;
-    if done.status.success() { Ok(()) } else { Err("Windows did not turn it on. You need an administrator account for this.".into()) }
+    // 3010 says that it worked and the computer has to restart.
+    match done.status.code() {
+        Some(0 | 3010) => Ok(()),
+        code => Err(format!("Windows did not turn it on (code {}). You need an administrator account for this. You can also do it yourself: search for \"Turn Windows features on or off\" and choose Windows Hypervisor Platform.", code.unwrap_or(-1))),
+    }
 }
 
 /// Web links open in the browser. Anything else, such as a program or a file, is refused.
@@ -225,6 +236,7 @@ fn main() {
             clear_downloads,
             set_folder,
             windows_page,
+            close_windows_page,
             enable_whpx,
             open_link,
             #[cfg(feature = "e2e")]

@@ -51,7 +51,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: bison flex diffutils patch make
-          pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2 dtc
+          pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2 dtc spice-protocol
       - run: bash engine/build-windows.sh "$PWD/work"
       - uses: actions/upload-artifact@v7
         if: always()
@@ -75,6 +75,10 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.tag }}
         run: |
+          # Released copies of Kennel know the checksums of these files, so they may never change.
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2> /dev/null)" = false ]; then
+            echo "$TAG is published already. Use a new tag, also in engine.rs." && exit 1
+          fi
           cd out && find . -type f -exec mv -n {} . \; ; ls -l
           sha256sum *.tar.gz *.tar | tee -a "$GITHUB_STEP_SUMMARY"
           gh release view "$TAG" > /dev/null 2>&1 || gh release create "$TAG" --draft --latest=false --title "Engine ${TAG#engine-}" \

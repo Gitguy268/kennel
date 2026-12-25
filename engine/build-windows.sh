@@ -2,7 +2,7 @@
 # Builds the Windows engine: QEMU for 64-bit Intel and AMD computers.
 #   Run it in an MSYS2 UCRT64 shell. It needs these packages, each with mingw-w64-ucrt-x86_64- in
 #   front: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject
-#   libepoxy SDL2 dtc; and also: bison flex diffutils patch make
+#   libepoxy SDL2 dtc spice-protocol; and also: bison flex diffutils patch make
 #   engine/build-windows.sh [work folder]    ->  <work folder>/kennel-engine-windows-x64.tar.gz
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -18,7 +18,7 @@ echo "baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5  $QEMU.ta
 cd $QEMU
 [ -f build/build.ninja ] || ./configure --target-list=x86_64-softmmu --without-default-features \
   --enable-whpx --enable-tcg --enable-system --enable-tools --enable-sdl --enable-opengl --enable-virglrenderer --enable-slirp \
-  --enable-pixman --enable-png --enable-dsound --enable-zstd --enable-vdi --enable-vhdx --enable-vmdk --enable-vpc \
+  --enable-pixman --enable-png --enable-dsound --enable-spice-protocol --enable-zstd --enable-vdi --enable-vhdx --enable-vmdk --enable-vpc \
   --enable-fdt=system --disable-docs --disable-werror --with-pkgversion=Kennel > ../configure.log 2>&1 || { tail -60 ../configure.log; exit 1; }
 grep -E "WHPX|virglrenderer|OpenGL|SDL support|slirp|dsound" ../configure.log || true
 date +"Building since %T"
@@ -60,3 +60,6 @@ cd "$out"
 for test in --version "-accel help" "-display help"; do
   timeout 60 env PATH=/c/Windows/System32:/c/Windows ./qemu-system-x86_64.exe $test < /dev/null || { echo "qemu-system-x86_64 $test ended with $?"; exit 1; }
 done
+# What qemu.rs asks for has to be in it.
+./qemu-system-x86_64.exe -chardev help | grep qemu-vdagent > /dev/null || { echo "The clipboard is missing"; exit 1; }
+./qemu-system-x86_64.exe -audiodev help | grep dsound > /dev/null || { echo "The sound is missing"; exit 1; }

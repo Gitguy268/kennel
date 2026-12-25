@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 pub const CANCELLED: &str = "cancelled";
+/// SourceForge sends a web page in place of the file to a name that looks like a browser.
+const AGENT: &str = concat!("Kennel/", env!("CARGO_PKG_VERSION"));
 
 /// A command that opens no console window on Windows.
 pub fn quiet(program: impl AsRef<std::ffi::OsStr>) -> Command {
@@ -68,7 +70,7 @@ fn part(target: &Path) -> PathBuf {
 
 /// How large a file on a server is, if the server says.
 pub fn size(url: &str) -> Option<u64> {
-    let out = quiet("curl").args(["--disable", "--silent", "--head", "--fail", "--location", "--proto-redir", "=https", "--max-time", "20", "--", url]).output().ok()?;
+    let out = quiet("curl").args(["--disable", "--silent", "--head", "--fail", "--location", "--proto-redir", "=https", "--max-time", "20", "--user-agent", AGENT, "--", url]).output().ok()?;
     let head = String::from_utf8_lossy(&out.stdout).to_lowercase();
     head.lines().filter_map(|l| l.strip_prefix("content-length:")?.trim().parse().ok()).next_back()
 }
@@ -98,7 +100,7 @@ fn once(url: &str, half: &Path, redirects: &str, cancel: &AtomicBool, progress: 
     let mut file = File::options().create(true).append(true).open(half).map_err(|e| format!("The download can't be saved: {e}"))?;
     let mut curl = quiet("curl");
     curl.args(["--disable", "--silent", "--show-error", "--fail", "--location", "--connect-timeout", "20", "--speed-limit", "1000", "--speed-time", "45"])
-        .args(["--proto-redir", redirects, "--user-agent", "Mozilla/5.0 Kennel"]);
+        .args(["--proto-redir", redirects, "--user-agent", AGENT]);
     if have > 0 {
         curl.args(["--continue-at", &have.to_string()]);
     }
