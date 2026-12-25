@@ -564,7 +564,7 @@ impl Kennel {
             match launch(&engine, &m, &folder, &socket, &arguments) {
                 Ok(()) => break,
                 // No speakers or no sound server: a silent machine is better than none.
-                Err(e) if sound && ["audio", "dsound", "pulse"].iter().any(|w| e.to_lowercase().contains(w)) => sound = false,
+                Err(e) if sound && speakers(&e) => sound = false,
                 // A graphics driver that can't do OpenGL is the usual reason; a plain picture always works.
                 Err(e) if gl && arguments.iter().any(|a| a.contains("gl=")) && graphics(&e) => {
                     // Without a word from the engine it can be bad luck, so the next start tries again.
@@ -818,6 +818,11 @@ fn launch(engine: &Engine, m: &Machine, folder: &Path, socket: &Path, arguments:
     }
 }
 
+fn speakers(error: &str) -> bool {
+    let e = error.to_lowercase();
+    ["audio", "sound", "pulse"].iter().any(|w| e.contains(w))
+}
+
 fn graphics(error: &str) -> bool {
     let e = error.to_lowercase();
     ["opengl", "egl", "gl ", "gl=", "virgl", "glx"].iter().any(|w| e.contains(w)) || error.starts_with(SILENT)
@@ -921,6 +926,7 @@ mod tests {
     fn errors_say_what_to_do() {
         assert!(explain("Could not access KVM kernel module: Permission denied").contains("usermod"));
         assert!(explain("whpx: No accelerator found").contains("WHPX_OFF"));
+        assert!(speakers("Could not initialize DirectSound: No sound driver is available for use") && !speakers("Failed to get \"write\" lock"));
         assert!(graphics("egl: eglInitialize failed") && !graphics("Failed to get \"write\" lock"));
     }
 }
