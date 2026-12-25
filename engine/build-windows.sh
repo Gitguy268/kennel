@@ -2,7 +2,7 @@
 # Builds the Windows engine: QEMU for 64-bit Intel and AMD computers.
 #   Run it in an MSYS2 UCRT64 shell. It needs these packages, each with mingw-w64-ucrt-x86_64- in
 #   front: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject
-#   libepoxy SDL2 dtc spice-protocol; and also: bison flex diffutils patch make
+#   libepoxy SDL2 dtc spice-protocol meson python-yaml; and also: bison flex diffutils patch make git
 #   engine/build-windows.sh [work folder]    ->  <work folder>/kennel-engine-windows-x64.tar.gz
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,7 +15,22 @@ echo "baae6eac4a6dbeffaff194e23f0fe7f72514480071bb2d0f0e9b70c3b4aaded5  $QEMU.ta
 # Links to files that come later in the archive can't be made on Windows, so a second run adds those.
 # The firmware sources in roms are not needed: QEMU comes with the finished firmware.
 [ -d $QEMU ] || tar xf $QEMU.tar.xz --exclude=$QEMU/roms 2> /dev/null || tar xf $QEMU.tar.xz --exclude=$QEMU/roms --skip-old-files || true
+apply() { tr -d '\r' < "$here/patches/$2.patch" | patch -sp1 -d "$1" && touch "$1/.$2"; }
+
+# The virglrenderer of MSYS2 without the patch loses all text of Flutter apps.
+VIRGL=virglrenderer-1.3.0
+if [ ! -d $VIRGL ]; then
+  git init -q $VIRGL
+  git -C $VIRGL fetch -q --depth 1 https://gitlab.freedesktop.org/virgl/virglrenderer.git ca50e008863837e094747a69974dde3ae148aeaa
+  git -C $VIRGL -c advice.detachedHead=false -c core.autocrlf=false checkout -q FETCH_HEAD
+  sed -i '/sys\/ioccom.h/d' $VIRGL/src/drm/drm-uapi/drm.h # Windows has no such file
+fi
+[ -f $VIRGL/.virgl-integers ] || apply $VIRGL virgl-integers
+[ -f $VIRGL/build/build.ninja ] || meson setup $VIRGL/build $VIRGL --buildtype=release -Dtests=false > virgl.log 2>&1 || { tail -40 virgl.log; exit 1; }
+ninja -C $VIRGL/build >> virgl.log 2>&1 || { grep -A15 -m3 "FAILED\|error:" virgl.log; exit 1; }
+
 cd $QEMU
+[ -f .sdl-mouse ] || apply . sdl-mouse
 [ -f build/build.ninja ] || ./configure --target-list=x86_64-softmmu --without-default-features \
   --enable-whpx --enable-tcg --enable-system --enable-tools --enable-sdl --enable-opengl --enable-virglrenderer --enable-slirp \
   --enable-pixman --enable-png --enable-dsound --enable-spice-protocol --enable-zstd --enable-vdi --enable-vhdx --enable-vmdk --enable-vpc \
@@ -33,6 +48,8 @@ cp pc-bios/{bios-256k.bin,kvmvapic.bin,linuxboot_dma.bin,vgabios-stdvga.bin,vgab
 
 # Every library that is not part of Windows. ANGLE and SDL3 are loaded by name, so ldd does not see them.
 cp /ucrt64/bin/{libEGL,libGLESv2,SDL3}.dll "$out/"
+cp "$(find "$work/$VIRGL/build" -name libvirglrenderer-1.dll | head -1)" "$out/"
+strip "$out/libvirglrenderer-1.dll"
 copy_libraries() { ldd "$1" | awk '/\/ucrt64\/bin\//{print $3}' | while read -r lib; do [ -f "$out/$(basename "$lib")" ] || cp "$lib" "$out/"; done; }
 for f in "$out"/*.exe "$out"/{libEGL,libGLESv2,SDL3}.dll; do copy_libraries "$f"; done
 

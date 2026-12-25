@@ -17,7 +17,7 @@ const BUILD: (&str, &str) = ("kennel-engine-macos-arm64.tar.gz", include_str!(".
 #[cfg(target_os = "windows")]
 const BUILD: (&str, &str) = ("kennel-engine-windows-x64.tar.gz", include_str!("../../engine/windows.sha256"));
 #[cfg(not(target_os = "linux"))]
-const RELEASE: &str = "engine-1";
+const RELEASE: &str = "engine-2";
 
 pub struct Engine {
     /// Folder with bin and share. `None` means the programs come from the system.

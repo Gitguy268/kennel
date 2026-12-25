@@ -4,9 +4,9 @@ The engine is QEMU, a separate program that Kennel starts. It is licensed under 
 Public License, version 2 (`QEMU-GPL-2.0.txt`). Kennel itself is MIT.
 
 The complete source is QEMU 11.2.0 from https://download.qemu.org/qemu-11.2.0.tar.xz with the
-patches in `engine/patches` (Mac only; `virgl-integers.patch` is for virglrenderer), built by `engine/build-mac.sh` or `engine/build-windows.sh`.
+patches in `engine/patches` (`sdl-mouse.patch` for Windows, `virgl-integers.patch` for virglrenderer, the rest for Mac), built by `engine/build-mac.sh` or `engine/build-windows.sh`.
 Those files are in https://github.com/Gitguy268/kennel, and the source archives are attached to the
-same release as the engine: https://github.com/Gitguy268/kennel/releases/tag/engine-1
+same release as the engine: https://github.com/Gitguy268/kennel/releases/tag/engine-2
 
 ## Mac
 
@@ -30,8 +30,9 @@ The LGPL libraries are separate files in `lib`, so you can replace them with you
 
 | Part | Version | Licence |
 |---|---|---|
-| QEMU, with the EDK II firmware in it | 11.2.0, unchanged | GPL-2.0 |
-| virglrenderer, libslirp, ANGLE, SDL, GLib and what they need | from MSYS2, listed in `MSYS2-packages.txt` | in the folder of each library |
+| QEMU, with the EDK II firmware in it | 11.2.0, with one patch | GPL-2.0 |
+| virglrenderer | 1.3.0, with one patch | MIT |
+| libslirp, ANGLE, SDL, GLib and what they need | from MSYS2, listed in `MSYS2-packages.txt` | in the folder of each library |
 
 Every library is a separate DLL, so you can replace it with your own build.
 

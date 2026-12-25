@@ -7,7 +7,7 @@ on:
     inputs:
       tag:
         description: Release for the engine, the same as RELEASE in src-tauri/src/engine.rs
-        default: engine-1
+        default: engine-2
         required: true
 
 permissions:
@@ -50,8 +50,8 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: bison flex diffutils patch make
-          pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2 dtc spice-protocol
+          install: bison flex diffutils patch make git
+          pacboy: gcc ninja pkgconf python glib2 pixman libpng zstd libslirp virglrenderer angleproject libepoxy SDL2 dtc spice-protocol meson python-yaml
       - run: bash engine/build-windows.sh "$PWD/work"
       - uses: actions/upload-artifact@v7
         if: always()
