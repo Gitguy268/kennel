@@ -52,6 +52,7 @@ mkdir -p deps/include && cp -R "src/$EGL/api/EGL" "src/$EGL/api/KHR" deps/includ
 build $SLIRP
 build $SPICE
 build $EPOXY -Degl=yes -Dglx=no -Dx11=false -Dtests=false "-Dc_args=-I$work/deps/include"
+[ -f src/$VIRGL/.patched ] || { patch -sp1 -d src/$VIRGL < "$here/patches/virgl-integers.patch"; touch src/$VIRGL/.patched; }
 build $VIRGL -Dplatforms=egl -Dtests=false "-Dc_args=-I$work/deps/include"
 
 cd "src/$QEMU"

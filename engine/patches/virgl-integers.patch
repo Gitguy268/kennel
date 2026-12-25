@@ -1,0 +1,27 @@
+Integer vertex values on a host with GLES 3.0 (ANGLE on Metal). Without it apps made with Flutter,
+such as the installer of Ubuntu, show no text.
+
+--- a/src/vrend/vrend_renderer.c
++++ b/src/vrend/vrend_renderer.c
+@@ -3419,6 +3419,11 @@
+ 
+       if (desc->nr_channels == 4 && desc->swizzle[0] == PIPE_SWIZZLE_Z)
+          v->zyxw_bitmask |= 1 << i;
++
++      /* The shader needs this on every host, also without vertex_attrib_binding (GLES 3.0) */
++      UPDATE_INT_SIGN_MASK(elements[i].src_format, i,
++                           v->signed_int_bitmask,
++                           v->unsigned_int_bitmask);
+    }
+ 
+    ret_handle = vrend_renderer_object_insert(ctx, v, handle,
+@@ -3463,9 +3468,6 @@
+          GLint size = !vrend_state.use_gles && (v->zyxw_bitmask & (1 << i)) ? GL_BGRA : ve->nr_chan;
+ 
+          if (util_format_is_pure_integer(ve->base.src_format)) {
+-            UPDATE_INT_SIGN_MASK(ve->base.src_format, i,
+-                                 v->signed_int_bitmask,
+-                                 v->unsigned_int_bitmask);
+             glVertexAttribIFormat(i, size, ve->type, ve->base.src_offset);
+          }
+          else

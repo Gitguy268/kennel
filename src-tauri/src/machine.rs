@@ -695,6 +695,9 @@ fn launch(engine: &Engine, m: &Machine, folder: &Path, socket: &Path, arguments:
     let file = fs::File::create(&log).map_err(|e| e.to_string())?;
     let mut command = quiet(engine.program(qemu::program(&m.arch)));
     command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(file);
+    // Mac and Windows draw through ANGLE, which needs whole numbers marked as such. Without it Flutter apps show no text.
+    #[cfg(not(target_os = "linux"))]
+    command.env("VIRGL_USE_INTEGER", "1");
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command.spawn().map_err(|e| format!("The engine could not be started: {e}"))?;

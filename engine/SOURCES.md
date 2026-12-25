@@ -4,7 +4,7 @@ The engine is QEMU, a separate program that Kennel starts. It is licensed under 
 Public License, version 2 (`QEMU-GPL-2.0.txt`). Kennel itself is MIT.
 
 The complete source is QEMU 11.2.0 from https://download.qemu.org/qemu-11.2.0.tar.xz with the
-patches in `engine/patches` (Mac only), built by `engine/build-mac.sh` or `engine/build-windows.sh`.
+patches in `engine/patches` (Mac only; `virgl-integers.patch` is for virglrenderer), built by `engine/build-mac.sh` or `engine/build-windows.sh`.
 Those files are in https://github.com/Gitguy268/kennel, and the source archives are attached to the
 same release as the engine: https://github.com/Gitguy268/kennel/releases/tag/engine-1
 
@@ -15,7 +15,7 @@ same release as the engine: https://github.com/Gitguy268/kennel/releases/tag/eng
 | QEMU | 11.2.0 | GPL-2.0 |
 | OpenGL window for macOS | Miles Buckton, commit e9c0824d, shortened | GPL-2.0-or-later |
 | Screenshots with OpenGL, the size of the window, a boot picture for Windows | the other patches of Kennel | GPL-2.0-or-later |
-| virglrenderer | 1.3.0 | MIT |
+| virglrenderer | 1.3.0, with one patch | MIT |
 | libslirp | 4.9.8 | BSD-3-Clause |
 | spice-protocol | 0.14.5 | BSD-3-Clause |
 | libepoxy | d1f952c | MIT |
