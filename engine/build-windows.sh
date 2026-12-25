@@ -31,10 +31,10 @@ strip "$out"/*.exe
 bunzip2 -kc pc-bios/edk2-x86_64-code.fd.bz2 > "$out/share/edk2-x86_64-code.fd"
 cp pc-bios/{bios-256k.bin,kvmvapic.bin,linuxboot_dma.bin,vgabios-stdvga.bin,vgabios-virtio.bin,vgabios-ramfb.bin,efi-virtio.rom,efi-e1000.rom,efi-e1000e.rom} "$out/share/"
 
-# Every library that is not part of Windows. ANGLE is loaded by name, so ldd does not see it.
-cp /ucrt64/bin/{libEGL,libGLESv2}.dll "$out/"
+# Every library that is not part of Windows. ANGLE and SDL3 are loaded by name, so ldd does not see them.
+cp /ucrt64/bin/{libEGL,libGLESv2,SDL3}.dll "$out/"
 copy_libraries() { ldd "$1" | awk '/\/ucrt64\/bin\//{print $3}' | while read -r lib; do [ -f "$out/$(basename "$lib")" ] || cp "$lib" "$out/"; done; }
-for f in "$out"/*.exe "$out"/lib{EGL,GLESv2}.dll; do copy_libraries "$f"; done
+for f in "$out"/*.exe "$out"/{libEGL,libGLESv2,SDL3}.dll; do copy_libraries "$f"; done
 
 cp COPYING "$out/licences/QEMU-GPL-2.0.txt"
 cp COPYING.LIB "$out/licences/LGPL-2.1.txt"
