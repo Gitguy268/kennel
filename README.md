@@ -38,7 +38,9 @@ Download the file for your system from the [latest release](https://github.com/G
 
 1. Pick one of 84 systems, or choose Use my own file for an `.iso`, `.img`, `.qcow2`, `.vmdk`, `.vdi` or `.vhdx`. You can also drop the file on the window.
 2. Press Create. A download that stops goes on where it was, also after a restart of your computer.
-3. The machine opens in its own window. Closing Kennel does not stop it.
+3. The machine opens in its own window. Closing Kennel does not stop it. Use Shut down in Kennel or in the machine itself to turn it off.
+
+Most Linux discs start a desktop where you can look around first. To keep the system, use the installer on that desktop. When it asks you to remove the disc at the end, press Enter.
 
 You can change the memory, processors, disk size, disc and name of a machine later. Snapshots remember the whole disk, so you can go back after something breaks. Deleted machines go to the bin.
 
@@ -76,12 +78,13 @@ On a MacBook Air M4 with macOS 27, version 0.1.0:
 
 | What | Result |
 |---|---|
-| Ubuntu 26.10, installed by hand from the list of systems | UBUNTU |
+| Ubuntu 26.10, installed by hand from the list of systems | Works, with OpenGL, sound, network and Firefox, also after a restart. Installing took about 9 minutes |
 | Debian 13.8, installed with Xfce | Works, with OpenGL, sound and network, also after a restart |
 | Fedora 45, started from its disc without installing | Works; `glxgears` ran at 175 to 227 frames a second, against 131 without the graphics card |
 | Windows 11 for Arm | Installed itself in 11 minutes, up to the desktop, with network, sound and a sharp picture |
 | Alpine from my own file | Installed, restarted, shut down, snapshot taken and put back |
 | Alpine for Intel processors, imitated | Starts, about a minute to the login |
+| A small disk of an old Intel system, from another program | Seen as old, and started that way |
 | Quitting Kennel in the middle of a download, twice | The download went on where it was |
 
 On GitHub's computers, at every change: the installers for the three systems are built, and on Linux and Windows the real app creates an Alpine machine and starts it up to the login.
