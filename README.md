@@ -101,7 +101,7 @@ On GitHub's computers, at every change: the installers for the three systems are
 
 - No shared folders, USB devices, bridged network or sharing a machine over the network yet.
 - No Kennel for Macs with Intel processors or for Windows on Arm.
-- The AppImage needs `libwebkit2gtk-4.1-0` from your system to show Microsoft's download page.
+- The AppImage needs `libwebkit2gtk-4.1-0` from your system to show Microsoft's download page, and `libxkbcommon-x11-0` if your desktop runs on X11.
 - No automatic updates. Download the new version yourself.
 - On a Mac with a Retina screen, Linux is drawn at normal sharpness, so that text has a readable size. Windows uses the full sharpness.
 - On Windows and Linux computers a card can show the logo of the system where a Mac shows its live screen.

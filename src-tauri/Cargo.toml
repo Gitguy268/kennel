@@ -57,9 +57,9 @@ entitlements = "../helper/entitlements.plist"
 signing-identity = "-"
 
 [package.metadata.packager.deb]
-depends = ["curl", "qemu-system-x86", "qemu-system-gui", "qemu-system-modules-opengl", "qemu-utils", "ovmf", "libwebkit2gtk-4.1-0", "libgtk-3-0"]
+depends = ["curl", "qemu-system-x86", "qemu-system-gui", "qemu-system-modules-opengl", "qemu-utils", "ovmf", "libwebkit2gtk-4.1-0", "libgtk-3-0", "libx11-xcb1", "libxcursor1", "libxi6", "libxkbcommon-x11-0"]
 
-# Every desktop has what the window needs. WebKit doesn't work from inside an AppImage, so Microsoft's
+# The window uses the X11 or Wayland libraries of the system. WebKit doesn't work from inside an AppImage, so Microsoft's
 # page needs the one of the system.
 [package.metadata.packager.appimage]
 excluded-libraries = ["lib*"]
