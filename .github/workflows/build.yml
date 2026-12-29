@@ -63,6 +63,15 @@ jobs:
           fi
           ${run:-} cargo test --manifest-path src-tauri/Cargo.toml --locked a_real_machine -- --ignored
       - run: cargo install cargo-packager --version 0.11.8 --locked
+      # cargo-packager 0.11.8 downloads this file without the rights appimagetool asks for,
+      # and leaves it alone when it is already there.
+      - name: Get AppRun
+        if: runner.os == 'Linux'
+        run: |
+          dir=~/.cache/.cargo-packager/AppImage
+          mkdir -p $dir
+          curl -fsSL --retry 3 -o $dir/AppRun-x86_64 https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-x86_64
+          chmod 755 $dir/AppRun-x86_64
       - name: Build the installers
         working-directory: src-tauri
         run: |
