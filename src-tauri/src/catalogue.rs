@@ -42,6 +42,9 @@ pub struct System {
     pub memory: Option<u32>,
     pub icon: Option<Icon>,
     pub images: Vec<Image>,
+    /// Windows and macOS are not in the list and need more than a disc.
+    #[serde(skip)]
+    pub family: Option<crate::machine::Family>,
 }
 
 fn parse(text: &str) -> Option<Vec<System>> {

@@ -1,6 +1,0 @@
-{
-  "bundle": {
-    "externalBin": ["bin/kennel-macos"],
-    "macOS": { "entitlements": "../helper/entitlements.plist" }
-  }
-}

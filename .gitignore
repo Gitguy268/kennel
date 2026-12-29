@@ -1,8 +1,5 @@
 node_modules/
-dist/
 target/
-src-tauri/gen/
-test-output/
 .DS_Store
 ._*
 .env

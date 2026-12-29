@@ -85,14 +85,13 @@ impl Machine {
 }
 
 /// What is going on with a machine that is being made ready.
-#[derive(Clone, Serialize)]
+#[derive(Clone, Default)]
 pub struct Job {
-    step: String,
-    done: u64,
-    total: u64,
-    error: Option<String>,
-    #[serde(skip)]
-    cancel: Arc<AtomicBool>,
+    pub step: String,
+    pub done: u64,
+    pub total: u64,
+    pub error: Option<String>,
+    pub cancel: Arc<AtomicBool>,
 }
 
 pub struct Kennel {
@@ -104,7 +103,7 @@ pub struct Kennel {
     /// Machines that are starting or being changed right now.
     busy: Mutex<Vec<String>>,
     /// The screen of this Mac has two pixels where another has one.
-    pub sharp: bool,
+    pub sharp: AtomicBool,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -112,14 +111,14 @@ pub struct Settings {
     pub folder: PathBuf,
 }
 
-#[derive(Serialize)]
+#[derive(Clone)]
 pub struct Shown {
-    #[serde(flatten)]
-    machine: Machine,
-    state: &'static str,
-    job: Option<Job>,
+    pub machine: Machine,
+    /// "running", "setup", "starting" or "off".
+    pub state: &'static str,
+    pub job: Option<Job>,
     /// Bytes the disk takes on the real disk.
-    used: u64,
+    pub used: u64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -173,8 +172,7 @@ impl Drop for Hold<'_> {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Clone, Debug)]
 pub struct Wish {
     pub name: String,
     pub system: String,
@@ -187,11 +185,10 @@ pub struct Wish {
     pub url: Option<String>,
     /// A file of the user.
     pub file: Option<PathBuf>,
-    #[serde(default)]
     pub user: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     pub name: String,
     pub cpus: u32,
@@ -235,7 +232,7 @@ impl Kennel {
             use std::os::unix::fs::PermissionsExt;
             let _ = fs::set_permissions(&run, fs::Permissions::from_mode(0o700));
         }
-        Kennel { data, run, jobs: Mutex::default(), busy: Mutex::default(), sharp: false }
+        Kennel { data, run, jobs: Mutex::default(), busy: Mutex::default(), sharp: AtomicBool::new(false) }
     }
 
     pub fn settings(&self) -> Settings {
@@ -337,7 +334,7 @@ impl Kennel {
         if let Some(url) = &w.url {
             if w.family == Family::Windows {
                 // Microsoft makes these links on its own page; see `windows_page`.
-                if !crate::is_windows_disc(url) {
+                if !crate::back::is_windows_disc(url) {
                     return Err("This is not a download link from Microsoft.".into());
                 }
                 todo.size = size(url).unwrap_or(8 * GB);
@@ -509,7 +506,7 @@ impl Kennel {
             let language = m.disc.as_deref().and_then(|d| disc::inspect(d).ok()).and_then(|d| d.language).unwrap_or_default();
             // The answers erase the disk, so they never go to a Windows that is already there.
             if todo.import.is_none() {
-                windows::write_disk(&folder.join("answers.img"), &m.arch, &language, &m.user, self.sharp)?;
+                windows::write_disk(&folder.join("answers.img"), &m.arch, &language, &m.user, self.sharp.load(Ordering::Relaxed))?;
             }
         }
         m.todo = ready;
@@ -557,7 +554,7 @@ impl Kennel {
             #[allow(unused_mut)]
             let mut arguments = qemu::arguments(&m, HOST, ARCH, firmware.as_ref(), &paths, gl, sound);
             // The computers that run the tests have no hardware virtualization.
-            #[cfg(feature = "e2e")]
+            #[cfg(test)]
             if let (Ok(accel), Some(at)) = (std::env::var("KENNEL_ACCEL"), arguments.iter().position(|a| a == "-accel")) {
                 arguments[at + 1] = accel;
             }

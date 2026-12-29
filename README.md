@@ -87,7 +87,7 @@ On a MacBook Air M4 with macOS 27, version 0.1.0:
 | A small disk of an old Intel system, from another program | Seen as old, and started that way |
 | Quitting Kennel in the middle of a download, twice | The download went on where it was |
 
-On GitHub's computers, at every change: the installers for the three systems are built, and on Linux and Windows the real app creates an Alpine machine and starts it up to the login.
+On GitHub's computers, at every change: the installers for the three systems are built, and on Linux and Windows a test clicks through the interface to create a real Alpine machine and logs in to it.
 
 | Not tested | |
 |---|---|
@@ -101,6 +101,7 @@ On GitHub's computers, at every change: the installers for the three systems are
 
 - No shared folders, USB devices, bridged network or sharing a machine over the network yet.
 - No Kennel for Macs with Intel processors or for Windows on Arm.
+- The AppImage needs `libwebkit2gtk-4.1-0` from your system to show Microsoft's download page.
 - No automatic updates. Download the new version yourself.
 - On a Mac with a Retina screen, Linux is drawn at normal sharpness, so that text has a readable size. Windows uses the full sharpness.
 - On Windows and Linux computers a card can show the logo of the system where a Mac shows its live screen.
@@ -109,17 +110,18 @@ On GitHub's computers, at every change: the installers for the three systems are
 
 ## Build it yourself
 
-You need [Node.js 22 or newer](https://nodejs.org), [Rust](https://rustup.rs) and the [system packages Tauri needs](https://tauri.app/start/prerequisites/). On a Mac you also need the macOS 27 SDK, from Xcode or the Command Line Tools.
+You need [Rust](https://rustup.rs) and, on Linux, `libwebkit2gtk-4.1-dev`. On a Mac you also need the macOS 27 SDK, from Xcode or the Command Line Tools.
 
 ```sh
-npm ci
-npm run tauri build
+cargo install cargo-packager --version 0.11.8 --locked
+cd src-tauri
+cargo packager --release
 ```
 
 The engine is a separate download that Kennel gets by itself. [`engine`](engine) has the scripts and patches that build it. [CONTRIBUTING.md](CONTRIBUTING.md) explains the tests.
 
 ## Licence and thanks
 
-Kennel is [MIT](LICENSE). Machines run in [QEMU](https://www.qemu.org), a separate program under the GNU GPL, version 2; its source and licences are listed in [engine/SOURCES.md](engine/SOURCES.md). The list of systems and the answers for the Windows setup build on [Quickemu](https://github.com/quickemu-project/quickemu). OpenGL in the Mac window is based on a patch by Miles Buckton. The rest is in [NOTICE](NOTICE).
+Kennel is [MIT](LICENSE). Machines run in [QEMU](https://www.qemu.org), a separate program under the GNU GPL, version 2; its source and licences are listed in [engine/SOURCES.md](engine/SOURCES.md). The list of systems and the answers for the Windows setup build on [Quickemu](https://github.com/quickemu-project/quickemu). The window is made with [CPUI](https://github.com/DEEIX-AI/cpui) (Apache-2.0). OpenGL in the Mac window is based on a patch by Miles Buckton. The rest is in [NOTICE](NOTICE).
 
 Kennel is not affiliated with the makers of the systems you can run in it.
