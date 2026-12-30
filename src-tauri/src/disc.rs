@@ -1,12 +1,10 @@
 //! Looks inside a file somebody brings: what system it holds and how it has to start.
 
-use serde::Serialize;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-#[derive(Serialize, Default, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Default, Debug, PartialEq)]
 pub struct Contents {
     /// "disc" to install from, "disk" with a system already on it, or "ipsw" for macOS.
     pub what: &'static str,

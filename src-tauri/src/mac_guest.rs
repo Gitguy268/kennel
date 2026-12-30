@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 fn helper() -> Res<PathBuf> {
-    let path = std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("kennel-macos");
+    let path = if cfg!(debug_assertions) { concat!(env!("CARGO_MANIFEST_DIR"), "/bin").into() } else { std::env::current_exe().map_err(|e| e.to_string())?.with_file_name("../Resources") };
+    let path = path.join("kennel-macos");
     if path.exists() { Ok(path) } else { Err("The part of Kennel that runs macOS is missing. Install Kennel again.".into()) }
 }
 

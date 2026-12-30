@@ -1,0 +1,10 @@
+[package]
+name = "kennel-page"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Shows Microsoft's download page for Kennel"
+
+[dependencies]
+tao = "0.38"
+wry = "0.58"

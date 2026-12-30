@@ -12,6 +12,9 @@ Quickemu. MIT, Copyright (c) 2020-2026 Martin Wimpress and contributors.
 The marks of the systems come from Simple Icons (https://simpleicons.org), CC0. The names and marks
 belong to their owners. Kennel is not affiliated with any of them.
 
+The window is made with CPUI (https://github.com/DEEIX-AI/cpui), Apache License 2.0. Its licence and
+notice are in THIRD-PARTY-LICENSES.txt.
+
 Font: Schibsted Grotesk, SIL Open Font License 1.1.
 
 The licence texts of the libraries in the app are in THIRD-PARTY-LICENSES.txt.
