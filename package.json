@@ -8,6 +8,6 @@
     "catalogue": "node scripts/catalogue.mjs"
   },
   "devDependencies": {
-    "simple-icons": "16.41.0"
+    "simple-icons": "16.42.0"
   }
 }
