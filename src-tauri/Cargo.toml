@@ -14,8 +14,8 @@ members = ["page"]
 cpui = "=0.4.3"
 cpui-desktop = "=0.4.3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-dirs = "6"
-kurbo = "0.12"
+dirs = "7"
+kurbo = "0.13"
 open = "5"
 url = "2"
 serde = { version = "1", features = ["derive"] }
